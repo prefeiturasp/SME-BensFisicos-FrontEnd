@@ -102,13 +102,20 @@ export function AppSidebar() {
   const isCollapsed = state === 'collapsed'
   const canAccessParametros = canAccessParametrosConciliacao(user)
   const canAccessNbbpmList = canAccessNbbpm(user)
+  const canAccessAdministrativo = Boolean(user?.is_gestor_patrimonio)
   const isSubItemVisible = (url: string) => {
     if (url === '/parametros-conciliacao-anual') return canAccessParametros
     if (url === '/nbbpm') return canAccessNbbpmList
+    if (url === '/transferencias') return canAccessAdministrativo
     return true
   }
   const visibleMenuItems = menuItems
-    .filter((item) => item.type !== 'link' || !item.requiresSuperuser || Boolean(user?.is_superuser))
+    .filter((item) => {
+      if (item.type !== 'link') return true
+      if (item.requiresSuperuser && !user?.is_superuser) return false
+      if (item.url === '/usuarios') return canAccessAdministrativo
+      return true
+    })
     .map((item) => {
       if (item.type === 'link') {
         return item

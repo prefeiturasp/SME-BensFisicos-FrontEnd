@@ -453,6 +453,134 @@ describe('MovimentacoesListPage', () => {
     expect(screen.getByRole('button', { name: /cancelar/i })).toBeInTheDocument()
   })
 
+  it('deve impedir gestor da UO de origem de aprovar ou rejeitar movimentação entre UOs', async () => {
+    mockAuthenticatedUser({
+      ...makeUser(),
+      is_gestor_patrimonio: true,
+      is_operador_inventario: false,
+      uo_ativa: {
+        id: 100,
+        codigo: '01.01',
+        nome: 'UO Origem',
+        label: '01.01 - UO Origem',
+      },
+    })
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: SOLICITANTE_OUTRO,
+        unidade_orcamentaria_destino: {
+          id: 200,
+          codigo: '01.02',
+          sigla: 'UO 02',
+          nome: 'UO 02',
+        },
+        unidade_administrativa_destino: {
+          id: 30,
+          codigo: '01.02.001',
+          sigla: 'UA Outra UO',
+          nome: 'UA Outra UO',
+        },
+      }),
+    ])
+
+    renderPage()
+
+    await screen.findByText('Enviada')
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
+
+    expect(screen.queryByRole('button', { name: /aprovar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /rejeitar/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /cancelar/i })).toBeEnabled()
+  })
+
+  it('deve permitir gestor da UO de destino aprovar e rejeitar movimentação entre UOs', async () => {
+    mockAuthenticatedUser({
+      ...makeUser(),
+      is_gestor_patrimonio: true,
+      is_operador_inventario: false,
+      uo_ativa: {
+        id: 200,
+        codigo: '01.02',
+        nome: 'UO Destino',
+        label: '01.02 - UO Destino',
+      },
+    })
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: SOLICITANTE_OUTRO,
+        unidade_orcamentaria_destino: {
+          id: 200,
+          codigo: '01.02',
+          sigla: 'UO 02',
+          nome: 'UO 02',
+        },
+        unidade_administrativa_destino: {
+          id: 30,
+          codigo: '01.02.001',
+          sigla: 'UA Destino',
+          nome: 'UA Destino',
+        },
+      }),
+    ])
+
+    renderPage()
+
+    await screen.findByText('Enviada')
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
+
+    expect(screen.getByRole('button', { name: /aprovar/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /rejeitar/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /cancelar/i })).toBeEnabled()
+  })
+
+  it('deve impedir gestor de aprovar a própria movimentação entre UOs', async () => {
+    mockAuthenticatedUser({
+      ...makeUser(),
+      is_gestor_patrimonio: true,
+      is_operador_inventario: false,
+      uo_ativa: {
+        id: 200,
+        codigo: '01.02',
+        nome: 'UO Destino',
+        label: '01.02 - UO Destino',
+      },
+    })
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: {
+          id: 1,
+          username: 'gestor',
+          nome_completo: 'Gestor',
+          email: 'gestor@example.com',
+        },
+        unidade_orcamentaria_destino: {
+          id: 200,
+          codigo: '01.02',
+          sigla: 'UO 02',
+          nome: 'UO 02',
+        },
+        unidade_administrativa_destino: {
+          id: 30,
+          codigo: '01.02.001',
+          sigla: 'UA Destino',
+          nome: 'UA Destino',
+        },
+      }),
+    ])
+
+    renderPage()
+
+    await screen.findByText('Enviada')
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
+
+    expect(screen.queryByRole('button', { name: /aprovar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /rejeitar/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /cancelar/i })).toBeEnabled()
+  })
+
   it('deve permitir operador aprovar movimentação de outro solicitante destinada à sua UA ativa', async () => {
     mockAuthenticatedUser(makeOperadorUser())
 

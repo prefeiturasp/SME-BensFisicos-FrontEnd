@@ -5,6 +5,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest"
 import BaixasListPage from "../BaixasListPage"
 import { baixaFisicaService } from "../../service/baixas.service"
 import { toast } from "sonner"
+import { useAuth } from "@/auth/useAuth"
 
 import type { BaixaFisica } from "../../types/baixas-fisicas.types"
 
@@ -68,6 +69,35 @@ vi.mock("@/components/unsaved-changes/useUnsavedChanges", () => ({
     useUnsavedChanges: () => ({ navigateAfterCommit: navigateAfterCommitMock }),
 }))
 
+vi.mock("@/auth/useAuth")
+
+function mockAuthenticatedUser(isGestor = true) {
+    vi.mocked(useAuth).mockReturnValue({
+        user: {
+            id: 1,
+            username: isGestor ? "gestor" : "operador",
+            nome: isGestor ? "Gestor" : "Operador",
+            email: "usuario@example.com",
+            rf: "1234567",
+            is_superuser: false,
+            is_gestor_patrimonio: isGestor,
+            is_operador_inventario: !isGestor,
+            must_change_password: false,
+            uo_ativa: null,
+            ua_ativa: null,
+            opcoes_escopo: { grupos: [] },
+        },
+        isLoading: false,
+        isAuthenticated: true,
+        mustChangePassword: false,
+        login: vi.fn(),
+        logout: vi.fn(),
+        isLoggingIn: false,
+        loginError: null,
+        loginAsync: vi.fn(),
+    })
+}
+
 // ===================== FACTORIES =====================
 
 function makeBaixa(overrides: Partial<BaixaFisica> = {}): BaixaFisica {
@@ -122,6 +152,7 @@ function renderPage() {
 describe("BaixasListPage", () => {
     beforeEach(() => {
         vi.clearAllMocks()
+        mockAuthenticatedUser(true)
 
         Object.defineProperty(URL, "createObjectURL", {
             writable: true,
@@ -331,6 +362,61 @@ describe("BaixasListPage", () => {
             fireEvent.click(selectAll)
 
             expect(screen.queryByText(/Solicitar/)).not.toBeInTheDocument()
+        })
+
+        it("operador seleciona apenas baixas em elaboração e não vê ações de gestão", async () => {
+            mockAuthenticatedUser(false)
+            vi.mocked(baixaFisicaService.list).mockResolvedValue(
+                makePaginatedResponse([
+                    makeBaixa({ id: 1, status: "aguardando_envio" }),
+                    makeBaixa({ id: 2, status: "solicitada", status_display: "Solicitada" }),
+                    makeBaixa({ id: 3, status: "aceita", status_display: "Aceita" }),
+                ])
+            )
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getByText("Solicitada")).toBeInTheDocument()
+            })
+
+            const checkboxes = screen.getAllByRole("checkbox")
+            expect(checkboxes[1]).toBeEnabled()
+            expect(checkboxes[2]).toBeDisabled()
+            expect(checkboxes[3]).toBeDisabled()
+
+            fireEvent.click(checkboxes[1])
+
+            expect(screen.getByText("Solicitar (1)")).toBeInTheDocument()
+            expect(screen.queryByText("Aprovar")).not.toBeInTheDocument()
+            expect(screen.queryByText("Recusar")).not.toBeInTheDocument()
+            expect(screen.queryByText(/Gerar NBBPM/)).not.toBeInTheDocument()
+        })
+
+        it("operador não seleciona baixas solicitadas/aceitas ao usar selecionar todas", async () => {
+            mockAuthenticatedUser(false)
+            vi.mocked(baixaFisicaService.list).mockResolvedValue(
+                makePaginatedResponse([
+                    makeBaixa({ id: 1, status: "aguardando_envio" }),
+                    makeBaixa({ id: 2, status: "solicitada", status_display: "Solicitada" }),
+                    makeBaixa({ id: 3, status: "aceita", status_display: "Aceita" }),
+                ])
+            )
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getByText("Solicitada")).toBeInTheDocument()
+            })
+
+            fireEvent.click(screen.getAllByRole("checkbox")[0])
+
+            expect(screen.getAllByRole("checkbox")[1]).toBeChecked()
+            expect(screen.getAllByRole("checkbox")[2]).not.toBeChecked()
+            expect(screen.getAllByRole("checkbox")[3]).not.toBeChecked()
+            expect(screen.getByText("Solicitar (1)")).toBeInTheDocument()
+            expect(screen.queryByText("Aprovar")).not.toBeInTheDocument()
+            expect(screen.queryByText("Recusar")).not.toBeInTheDocument()
         })
     })
 

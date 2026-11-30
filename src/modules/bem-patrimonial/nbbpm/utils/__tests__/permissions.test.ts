@@ -7,8 +7,8 @@ describe('canAccessNbbpm', () => {
     expect(canAccessNbbpm({ is_gestor_patrimonio: true })).toBe(true);
   });
 
-  it('permite superusuário', () => {
-    expect(canAccessNbbpm({ is_superuser: true, is_gestor_patrimonio: false })).toBe(true);
+  it('permite superusuário com grupo gestor', () => {
+    expect(canAccessNbbpm({ is_superuser: true, is_gestor_patrimonio: true })).toBe(true);
   });
 
   it('nega demais perfis (ex.: operador de inventário)', () => {
