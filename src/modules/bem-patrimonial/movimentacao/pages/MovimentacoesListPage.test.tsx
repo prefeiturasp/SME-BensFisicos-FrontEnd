@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 
 import { useAuth } from '@/auth/useAuth'
+import type { User } from '@/auth/auth.service'
 import MovimentacoesListPage, { isMovimentacaoAtrasada } from './MovimentacoesListPage'
 import { movimentacaoService } from '../services/movimentacao.service'
 
@@ -87,7 +88,12 @@ function makeUser() {
     is_operador_inventario: true,
     must_change_password: false,
     uo_ativa: null,
-    ua_ativa: null,
+    ua_ativa: {
+      id: 20,
+      codigo: '01.01.002',
+      nome: 'UA Destino',
+      label: '01.01.002 - UA Destino',
+    },
     opcoes_escopo: {
       grupos: [
         {
@@ -122,6 +128,30 @@ function makeUser() {
       ],
     },
   }
+}
+
+function makeOperadorUser(overrides: Partial<User> = {}): User {
+  return {
+    ...makeUser(),
+    id: 10,
+    is_gestor_patrimonio: false,
+    is_operador_inventario: true,
+    ...overrides,
+  }
+}
+
+const SOLICITANTE_OUTRO = {
+  id: 99,
+  username: 'outro',
+  nome_completo: 'Outro Usuário',
+  email: 'outro@example.com',
+}
+
+const SOLICITANTE_OPERADOR = {
+  id: 10,
+  username: 'operador',
+  nome_completo: 'Operador Exemplo',
+  email: 'operador@example.com',
 }
 
 function makeMovimentacao(id: number, overrides: Record<string, unknown> = {}) {
@@ -203,7 +233,7 @@ function renderPage() {
   )
 }
 
-function mockAuthenticatedUser(user: ReturnType<typeof makeUser>) {
+function mockAuthenticatedUser(user: User) {
   vi.mocked(useAuth).mockReturnValue({
     user,
     isLoading: false,
@@ -309,9 +339,9 @@ describe('MovimentacoesListPage', () => {
       screen.getByRole('button', { name: /adicionar moviment/i }),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /voltar/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /aprovar/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /rejeitar/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /cancelar/i })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /aprovar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /rejeitar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /cancelar/i })).not.toBeInTheDocument()
 
     const card = screen
       .getByText('Pesquisa por CIMBPM ou Nome')
@@ -406,23 +436,7 @@ describe('MovimentacoesListPage', () => {
     })
   })
 
-  it('deve exibir apenas cancelar quando o usuário for operador', async () => {
-    mockAuthenticatedUser({
-      ...makeUser(),
-      is_gestor_patrimonio: false,
-      is_operador_inventario: true,
-    })
-
-    renderPage()
-
-    await screen.findByText('Enviada')
-
-    expect(screen.queryByRole('button', { name: /aprovar/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /rejeitar/i })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /cancelar/i })).toBeDisabled()
-  })
-
-  it('deve exibir cancelar quando o usuário for gestor', async () => {
+  it('deve exibir as ações para gestor após selecionar uma movimentação', async () => {
     mockAuthenticatedUser({
       ...makeUser(),
       is_gestor_patrimonio: true,
@@ -432,48 +446,160 @@ describe('MovimentacoesListPage', () => {
     renderPage()
 
     await screen.findByText('Enviada')
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
 
-    expect(screen.getByRole('button', { name: /aprovar/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /rejeitar/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /cancelar/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /aprovar/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /rejeitar/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /cancelar/i })).toBeInTheDocument()
   })
 
-  it('deve impedir operador de selecionar movimentações de outro usuário', async () => {
-    mockAuthenticatedUser({
-      ...makeUser(),
-      id: 10,
-      is_gestor_patrimonio: false,
-      is_operador_inventario: true,
-    })
+  it('deve permitir operador aprovar movimentação de outro solicitante destinada à sua UA ativa', async () => {
+    mockAuthenticatedUser(makeOperadorUser())
 
     mockListResponse([
       makeMovimentacao(1, {
-        solicitado_por: {
-          id: 10,
-          username: 'operador',
-          nome_completo: 'Operador Exemplo',
-          email: 'operador@example.com',
+        solicitado_por: SOLICITANTE_OUTRO,
+      }),
+    ])
+
+    renderPage()
+
+    await screen.findByLabelText('Selecionar movimentação 1')
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
+
+    expect(screen.getByRole('button', { name: /aprovar/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /rejeitar/i })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /cancelar/i })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /aprovar/i }))
+
+    await waitFor(() => {
+      expect(movimentacaoService.aprovar).toHaveBeenCalledWith(1)
+      expect(toast.success).toHaveBeenCalledWith(
+        'Movimentação #0001 aprovada com sucesso. Bens desbloqueados.',
+      )
+    })
+  })
+
+  it('deve permitir operador rejeitar movimentação de outro solicitante destinada à sua UA ativa', async () => {
+    mockAuthenticatedUser(makeOperadorUser())
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: SOLICITANTE_OUTRO,
+      }),
+    ])
+
+    renderPage()
+
+    await screen.findByLabelText('Selecionar movimentação 1')
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
+    fireEvent.click(screen.getByRole('button', { name: /rejeitar/i }))
+
+    await waitFor(() => {
+      expect(movimentacaoService.rejeitar).toHaveBeenCalledWith(1)
+      expect(toast.success).toHaveBeenCalledWith(
+        'Movimentação #0001 rejeitada com sucesso. Bens desbloqueados.',
+      )
+    })
+  })
+
+  it('deve impedir operador de selecionar movimentação destinada a outra UA', async () => {
+    mockAuthenticatedUser(makeOperadorUser())
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: SOLICITANTE_OUTRO,
+        unidade_administrativa_destino: {
+          id: 30,
+          codigo: '01.01.003',
+          sigla: 'Outra UA',
+          nome: 'Outra UA',
         },
       }),
+    ])
+
+    renderPage()
+
+    await screen.findByLabelText('Selecionar movimentação 1')
+
+    expect(screen.getByLabelText('Selecionar movimentação 1')).toBeDisabled()
+  })
+
+  it('deve impedir operador sem UA ativa de selecionar movimentação de outro solicitante', async () => {
+    mockAuthenticatedUser(makeOperadorUser({ ua_ativa: null }))
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: SOLICITANTE_OUTRO,
+      }),
+    ])
+
+    renderPage()
+
+    await screen.findByLabelText('Selecionar movimentação 1')
+
+    expect(screen.getByLabelText('Selecionar movimentação 1')).toBeDisabled()
+  })
+
+  it('deve bloquear aprovação e rejeição da própria solicitação e permitir cancelar', async () => {
+    mockAuthenticatedUser(makeOperadorUser())
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: SOLICITANTE_OPERADOR,
+      }),
+    ])
+
+    renderPage()
+
+    await screen.findByLabelText('Selecionar movimentação 1')
+    expect(screen.getByLabelText('Selecionar movimentação 1')).toBeEnabled()
+
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
+
+    expect(screen.queryByRole('button', { name: /aprovar/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /rejeitar/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /cancelar/i })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /cancelar/i }))
+
+    await waitFor(() => {
+      expect(movimentacaoService.cancelar).toHaveBeenCalledWith(1)
+      expect(toast.success).toHaveBeenCalledWith(
+        'Movimentação #0001 cancelada com sucesso. Bens desbloqueados.',
+      )
+    })
+  })
+
+  it('deve aplicar cada ação apenas às movimentações elegíveis para ela', async () => {
+    mockAuthenticatedUser(makeOperadorUser())
+
+    mockListResponse([
+      makeMovimentacao(1, {
+        solicitado_por: SOLICITANTE_OUTRO,
+      }),
       makeMovimentacao(2, {
-        solicitado_por: {
-          id: 99,
-          username: 'outro',
-          nome_completo: 'Outro Usuário',
-          email: 'outro@example.com',
-        },
+        solicitado_por: SOLICITANTE_OPERADOR,
       }),
     ], 2)
 
     renderPage()
 
     await screen.findByLabelText('Selecionar movimentação 1')
-
-    expect(screen.getByLabelText('Selecionar movimentação 1')).toBeEnabled()
-    expect(screen.getByLabelText('Selecionar movimentação 2')).toBeDisabled()
-
+    fireEvent.click(screen.getByLabelText('Selecionar movimentação 1'))
     fireEvent.click(screen.getByLabelText('Selecionar movimentação 2'))
-    expect(screen.getByLabelText('Selecionar movimentação 2')).not.toBeChecked()
+
+    expect(screen.getByRole('button', { name: /aprovar/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /cancelar/i })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: /aprovar/i }))
+
+    await waitFor(() => {
+      expect(movimentacaoService.aprovar).toHaveBeenCalledTimes(1)
+      expect(movimentacaoService.aprovar).toHaveBeenCalledWith(1)
+      expect(movimentacaoService.aprovar).not.toHaveBeenCalledWith(2)
+    })
   })
 
   it('deve impedir operador de selecionar movimentação que não está enviada', async () => {
@@ -510,9 +636,6 @@ describe('MovimentacoesListPage', () => {
 
     expect(screen.getByLabelText('Selecionar movimentação 1')).toBeEnabled()
     expect(screen.getByLabelText('Selecionar movimentação 2')).toBeDisabled()
-
-    fireEvent.click(screen.getByLabelText('Selecionar movimentação 2'))
-    expect(screen.getByLabelText('Selecionar movimentação 2')).not.toBeChecked()
   })
 
   it('deve exibir erro da api ao aprovar movimentação', async () => {
