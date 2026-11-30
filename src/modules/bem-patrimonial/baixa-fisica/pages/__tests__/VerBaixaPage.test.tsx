@@ -781,7 +781,7 @@ describe("VerBaixaPage", () => {
         expect(screen.queryByText("Recusar")).not.toBeInTheDocument()
     })
 
-    it("gestor que não é criador mantém Aceitar/Recusar e não vê Solicitar correção", async () => {
+    it("gestor que não é criador mantém Aceitar/Recusar e também vê Solicitar correção", async () => {
         mockUserState.user = { id: 2, is_gestor_patrimonio: true, is_superuser: false } as never
         vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
             makeBaixaDetail({
@@ -794,7 +794,7 @@ describe("VerBaixaPage", () => {
 
         await waitFor(() => expect(screen.getByText("Aceitar")).toBeInTheDocument())
         expect(screen.getByText("Recusar")).toBeInTheDocument()
-        expect(screen.queryByText("Solicitar correção")).not.toBeInTheDocument()
+        expect(screen.getByText("Solicitar correção")).toBeInTheDocument()
     })
 
     it("exibe label 'Unidade Administrativa' e valor no modo validar", async () => {

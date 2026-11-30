@@ -58,11 +58,13 @@ export default function SolicitarCorrecaoPage() {
         fetchBaixa()
     }, [id])
 
-    const podeAcessar =
-        baixa?.status === "solicitada" &&
+    const isGestor = user?.is_gestor_patrimonio === true
+    const isCriador =
         user?.id != null &&
         baixa?.criado_por?.id != null &&
         user.id === baixa.criado_por.id
+
+    const podeAcessar = baixa?.status === "solicitada" && (isGestor || isCriador)
 
     useEffect(() => {
         if (!loading && baixa && !podeAcessar) {

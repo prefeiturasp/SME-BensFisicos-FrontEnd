@@ -34,16 +34,16 @@ vi.mock("@/components/AppBreadcrumb", () => ({
 
 vi.mock("@/auth/useAuth")
 
-function mockUser(id = 1) {
+function mockUser(id = 1, isGestor = false) {
     vi.mocked(useAuth).mockReturnValue({
         user: {
             id,
-            username: "usuario",
-            nome: "Usuário",
+            username: isGestor ? "gestor" : "usuario",
+            nome: isGestor ? "Gestor" : "Usuário",
             email: "usuario@example.com",
             rf: "1234567",
             is_superuser: false,
-            is_gestor_patrimonio: false,
+            is_gestor_patrimonio: isGestor,
             is_operador_inventario: true,
             must_change_password: false,
             uo_ativa: null,
@@ -161,6 +161,18 @@ describe("SolicitarCorrecaoPage", () => {
             screen.getByText("Você não tem permissão para solicitar correção desta baixa.")
         ).toBeInTheDocument()
         expect(screen.queryByText("Observações")).not.toBeInTheDocument()
+    })
+
+    it("permite acesso ao gestor que não é o criador da baixa", async () => {
+        mockUser(99, true)
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(makeBaixaDetail({ id: 5 }))
+
+        renderPage("5")
+
+        await waitFor(() => {
+            expect(screen.getByLabelText("Observações")).toBeInTheDocument()
+        })
+        expect(mockNavigate).not.toHaveBeenCalled()
     })
 
     it("bloqueia quando a baixa não está com status solicitada", async () => {

@@ -610,7 +610,8 @@ export default function VerBaixaPage() {
         getEstadoValidacao(baixa, checkedIds, filtroValidacao)
 
     const possuiItensPendentes = (baixa?.itens?.length ?? 0) > 0 && !todosValidados
-    const podeSolicitarCorrecao = isValidando && isCriador && possuiItensPendentes
+    const podeSolicitarCorrecao =
+        isValidando && (podeValidar || isCriador) && possuiItensPendentes
 
     // ── Handlers — modo edição ──────────────────────────────────────────
 
