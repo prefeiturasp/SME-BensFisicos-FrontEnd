@@ -58,6 +58,12 @@ const ACTION_BUTTON_CLASS = `
   hover:text-white font-semibold rounded-md transition-colors
 `
 
+const APPROVE_BUTTON_CLASS =
+  'h-10 px-6 bg-[#2F7D57] text-white font-semibold rounded-md transition-colors hover:bg-[#256947]'
+
+const REJECT_BUTTON_CLASS =
+  'h-10 px-6 bg-red-600 text-white font-semibold rounded-md transition-colors hover:bg-red-700'
+
 const INPUT_CLASS =
   'h-10 w-full rounded-xs border border-gray-300 bg-white px-3 text-sm text-gray-700 outline-none transition focus:border-[#2F7D57]'
 
@@ -112,35 +118,87 @@ function getActionFn(action: MovimentacaoAction) {
   return movimentacaoService.cancelar
 }
 
-function canSelectMovimentacaoForUser(
-  user:
-    | {
-        id?: number
-        is_gestor_patrimonio?: boolean
-        is_operador_inventario?: boolean
-        is_superuser?: boolean
-      }
-    | null
-    | undefined,
+type MovimentacaoSelectionUser = {
+  id: number
+  is_gestor_patrimonio?: boolean
+  is_operador_inventario?: boolean
+  ua_ativa?: { id: number } | null
+  uo_ativa?: { id: number } | null
+}
+
+function isMovimentacaoEntreUosDiferentes(
   movimentacao: MovimentacaoBemPatrimonialListItem,
 ) {
-  if (movimentacao.status !== 'enviada') {
+  return (
+    movimentacao.unidade_orcamentaria_origem.id !==
+    movimentacao.unidade_orcamentaria_destino.id
+  )
+}
+
+function canApproveOrRejectMovimentacaoForUser(
+  user: MovimentacaoSelectionUser | null | undefined,
+  movimentacao: MovimentacaoBemPatrimonialListItem,
+) {
+  if (movimentacao.status !== 'enviada' || !user) {
     return false
   }
 
-  if (!user) {
+  const isOwner = movimentacao.solicitado_por.id === user.id
+
+  if (user.is_gestor_patrimonio) {
+    if (!isMovimentacaoEntreUosDiferentes(movimentacao)) {
+      return true
+    }
+
+    return (
+      user.uo_ativa?.id === movimentacao.unidade_orcamentaria_destino.id &&
+      !isOwner
+    )
+  }
+
+  if (!user.is_operador_inventario || !user.ua_ativa) {
     return false
   }
 
-  if (user.is_gestor_patrimonio || user.is_superuser) {
-    return true
+  return (
+    movimentacao.unidade_administrativa_destino.id === user.ua_ativa.id &&
+    !isOwner
+  )
+}
+
+function canCancelMovimentacaoForUser(
+  user: MovimentacaoSelectionUser | null | undefined,
+  movimentacao: MovimentacaoBemPatrimonialListItem,
+) {
+  if (movimentacao.status !== 'enviada' || !user) {
+    return false
   }
 
-  if (user.is_operador_inventario) {
-    return movimentacao.solicitado_por.id === user.id
+  if (user.is_gestor_patrimonio) {
+    if (!isMovimentacaoEntreUosDiferentes(movimentacao)) {
+      return true
+    }
+
+    return (
+      user.uo_ativa?.id === movimentacao.unidade_orcamentaria_origem.id ||
+      user.uo_ativa?.id === movimentacao.unidade_orcamentaria_destino.id
+    )
   }
 
-  return false
+  return (
+    !!user.is_operador_inventario &&
+    movimentacao.solicitado_por.id === user.id
+  )
+}
+
+function canSelectMovimentacaoForUser(
+  user: MovimentacaoSelectionUser | null | undefined,
+  movimentacao: MovimentacaoBemPatrimonialListItem,
+) {
+  return (
+    canApproveOrRejectMovimentacaoForUser(user, movimentacao) ||
+    canCancelMovimentacaoForUser(user, movimentacao)
+  )
 }
 
 function formatDateTimeBR(dateString: string) {
@@ -214,11 +272,13 @@ function MovimentacaoTableRow(props: MovimentacaoTableRowProps) {
   return (
     <tr key={movimentacao.id} className='border-b hover:bg-gray-50'>
       <td className='p-3 align-middle'>
-        <Checkbox
+        <input
+          type='checkbox'
           checked={selected}
           disabled={disabled}
           aria-label={`Selecionar movimentação ${movimentacao.id}`}
-          onCheckedChange={() => onToggleSelected(movimentacao.id)}
+          onChange={() => onToggleSelected(movimentacao.id)}
+          className='cursor-pointer accent-[#2F7D57] disabled:cursor-not-allowed disabled:opacity-30'
         />
       </td>
       <td className='p-3'>
@@ -377,30 +437,33 @@ export default function MovimentacoesListPage() {
     [],
   )
 
-  const eligibleMovimentacoes = useMemo(
-    () => movimentacoes.filter((movimentacao) => canSelectMovimentacaoForUser(user, movimentacao)),
+  const eligibleIds = useMemo(
+    () =>
+      movimentacoes
+        .filter((movimentacao) => canSelectMovimentacaoForUser(user, movimentacao))
+        .map((movimentacao) => movimentacao.id),
     [movimentacoes, user],
   )
 
-  const eligibleIds = useMemo(
-    () => eligibleMovimentacoes.map((movimentacao) => movimentacao.id),
-    [eligibleMovimentacoes],
+  const selectedMovimentacoes = useMemo(
+    () => movimentacoes.filter((movimentacao) => selectedIds.includes(movimentacao.id)),
+    [movimentacoes, selectedIds],
   )
 
-  const selectedEligibleIds = useMemo(
-    () => selectedIds.filter((id) => eligibleIds.includes(id)),
-    [eligibleIds, selectedIds],
-  )
+  const selectedApproveIds = selectedMovimentacoes
+    .filter((movimentacao) => canApproveOrRejectMovimentacaoForUser(user, movimentacao))
+    .map((movimentacao) => movimentacao.id)
+
+  const selectedCancelIds = selectedMovimentacoes
+    .filter((movimentacao) => canCancelMovimentacaoForUser(user, movimentacao))
+    .map((movimentacao) => movimentacao.id)
 
   const allEligibleSelected =
     eligibleIds.length > 0 &&
-    eligibleIds.every((id) => selectedEligibleIds.includes(id))
+    eligibleIds.every((id) => selectedIds.includes(id))
 
-  const canUseSelection = selectedEligibleIds.length > 0 && !actionLoading
-  const isGestor = !!user?.is_gestor_patrimonio
-  const isOperador = !!user?.is_operador_inventario
-  const isSuperuser = !!user?.is_superuser
-  const canCancelMovimentacoes = isGestor || isOperador || isSuperuser
+  const hasApproveOrRejectSelection = selectedApproveIds.length > 0
+  const hasCancelSelection = selectedCancelIds.length > 0
 
   const { pages, totalPages } = usePagination({
     page,
@@ -468,12 +531,8 @@ export default function MovimentacoesListPage() {
     setSelectedIds([])
   }, [page, search, statusFilter, unidadeOrigemFilter, unidadeDestinoFilter, atrasadaFilter])
 
-  function getSelectedEligibleIds() {
-    return selectedIds.filter((id) => eligibleIds.includes(id))
-  }
-
   async function handleAction(action: MovimentacaoAction) {
-    const ids = getSelectedEligibleIds()
+    const ids = action === 'cancelar' ? selectedCancelIds : selectedApproveIds
     if (ids.length === 0) return
 
     setActionLoading(true)
@@ -593,12 +652,12 @@ export default function MovimentacoesListPage() {
             Relatório
           </Button>
 
-          {isGestor ? (
+          {hasApproveOrRejectSelection ? (
             <>
               <Button
                 type='button'
-                className={ACTION_BUTTON_CLASS}
-                disabled={!canUseSelection || actionLoading}
+                className={APPROVE_BUTTON_CLASS}
+                disabled={actionLoading}
                 onClick={() => void handleAction('aprovar')}
               >
                 <Check size={16} />
@@ -607,8 +666,8 @@ export default function MovimentacoesListPage() {
 
               <Button
                 type='button'
-                className={ACTION_BUTTON_CLASS}
-                disabled={!canUseSelection || actionLoading}
+                className={REJECT_BUTTON_CLASS}
+                disabled={actionLoading}
                 onClick={() => void handleAction('rejeitar')}
               >
                 <X size={16} />
@@ -617,11 +676,11 @@ export default function MovimentacoesListPage() {
             </>
           ) : null}
 
-          {canCancelMovimentacoes ? (
+          {hasCancelSelection ? (
             <Button
               type='button'
               className={ACTION_BUTTON_CLASS}
-              disabled={!canUseSelection || actionLoading}
+              disabled={actionLoading}
               onClick={() => void handleAction('cancelar')}
             >
               <Minus size={16} />
@@ -710,11 +769,13 @@ export default function MovimentacoesListPage() {
             <thead className='border-b bg-[#F5F5F5]'>
               <tr className='text-left font-semibold text-gray-600'>
                 <th className='p-3'>
-                  <Checkbox
+                  <input
+                    type='checkbox'
                     checked={allEligibleSelected}
                     disabled={eligibleIds.length === 0 || actionLoading}
                     aria-label='Selecionar todas as movimentações elegíveis'
-                    onCheckedChange={toggleAllEligibleSelection}
+                    onChange={toggleAllEligibleSelection}
+                    className='cursor-pointer accent-[#2F7D57] disabled:cursor-not-allowed disabled:opacity-30'
                   />
                 </th>
                 <th className='p-3'>CIMBPM</th>

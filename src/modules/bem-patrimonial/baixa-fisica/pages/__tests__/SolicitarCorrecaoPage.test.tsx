@@ -5,6 +5,7 @@ import { vi, describe, it, expect, beforeEach } from "vitest"
 import SolicitarCorrecaoPage from "../SolicitarCorrecaoPage"
 import { baixaFisicaService } from "../../service/baixas.service"
 import type { BaixaFisicaDetail } from "../../types/baixas-fisicas.types"
+import { useAuth } from "@/auth/useAuth"
 
 // ===================== MOCKS =====================
 
@@ -30,6 +31,35 @@ vi.mock("../../service/baixas.service", () => ({
 vi.mock("@/components/AppBreadcrumb", () => ({
     AppBreadcrumb: () => <nav data-testid="breadcrumb" />,
 }))
+
+vi.mock("@/auth/useAuth")
+
+function mockUser(id = 1, isGestor = false) {
+    vi.mocked(useAuth).mockReturnValue({
+        user: {
+            id,
+            username: isGestor ? "gestor" : "usuario",
+            nome: isGestor ? "Gestor" : "Usuário",
+            email: "usuario@example.com",
+            rf: "1234567",
+            is_superuser: false,
+            is_gestor_patrimonio: isGestor,
+            is_operador_inventario: true,
+            must_change_password: false,
+            uo_ativa: null,
+            ua_ativa: null,
+            opcoes_escopo: { grupos: [] },
+        },
+        isLoading: false,
+        isAuthenticated: true,
+        mustChangePassword: false,
+        login: vi.fn(),
+        logout: vi.fn(),
+        isLoggingIn: false,
+        loginError: null,
+        loginAsync: vi.fn(),
+    })
+}
 
 // ===================== FACTORIES =====================
 
@@ -97,6 +127,7 @@ function renderPage(id = "1") {
 describe("SolicitarCorrecaoPage", () => {
     beforeEach(() => {
         vi.clearAllMocks()
+        mockUser(1)
     })
 
     it("exibe loading inicialmente", () => {
@@ -115,6 +146,48 @@ describe("SolicitarCorrecaoPage", () => {
         await waitFor(() => {
             expect(screen.getByText("Baixa não encontrada")).toBeInTheDocument()
         })
+    })
+
+    it("bloqueia e redireciona quando o usuário não é o criador da baixa", async () => {
+        mockUser(99)
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(makeBaixaDetail({ id: 5 }))
+
+        renderPage("5")
+
+        await waitFor(() => {
+            expect(mockNavigate).toHaveBeenCalledWith("/baixas-fisicas/5", { replace: true })
+        })
+        expect(
+            screen.getByText("Você não tem permissão para solicitar correção desta baixa.")
+        ).toBeInTheDocument()
+        expect(screen.queryByText("Observações")).not.toBeInTheDocument()
+    })
+
+    it("permite acesso ao gestor que não é o criador da baixa", async () => {
+        mockUser(99, true)
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(makeBaixaDetail({ id: 5 }))
+
+        renderPage("5")
+
+        await waitFor(() => {
+            expect(screen.getByLabelText("Observações")).toBeInTheDocument()
+        })
+        expect(mockNavigate).not.toHaveBeenCalled()
+    })
+
+    it("bloqueia quando a baixa não está com status solicitada", async () => {
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({ id: 6, status: "aceita", status_display: "Aceita" })
+        )
+
+        renderPage("6")
+
+        await waitFor(() => {
+            expect(mockNavigate).toHaveBeenCalledWith("/baixas-fisicas/6", { replace: true })
+        })
+        expect(
+            screen.getByText("Você não tem permissão para solicitar correção desta baixa.")
+        ).toBeInTheDocument()
     })
 
     it("renderiza dados da baixa e itens somente leitura", async () => {
