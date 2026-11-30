@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import LoginPage from '@/modules/auth/pages/LoginPage';
 import ForgotPasswordPage from '@/modules/auth/pages/ForgotPasswordPage';
 import VerifyEmailPage from '@/modules/auth/pages/VerifyEmailPage';
@@ -32,6 +32,7 @@ import ParametroConciliacaoAnualFormPage from '@/modules/inventario/parametros-c
 
 import { ProtectedRoute } from '../auth/ProtectedRoute';
 import { PublicRoute } from '../auth/PublicRoute';
+import { useAuth } from '@/auth/useAuth';
 
 import MainLayout from '@/components/layout/MainLayout';
 import UsuariosListPage from '@/modules/configuracoes/usuarios/pages/UsuariosListPage';
@@ -51,6 +52,17 @@ import SolicitarCorrecaoPage from '@/modules/bem-patrimonial/baixa-fisica/pages/
 import GerarNBBPMPage from '@/modules/bem-patrimonial/baixa-fisica/pages/GerarNBBPMPage';
 import NbbpmListPage from '@/modules/bem-patrimonial/nbbpm/pages/NbbpmListPage';
 import NbbpmDetailPage from '@/modules/bem-patrimonial/nbbpm/pages/NbbpmDetailPage';
+
+function GestorPatrimonioRoute() {
+  const { user } = useAuth();
+  const canManage = Boolean(user?.is_gestor_patrimonio);
+
+  if (!canManage) {
+    return <Navigate to='/home' replace />;
+  }
+
+  return <Outlet />;
+}
 
 export default function AppRoutes() {
   return (
@@ -84,20 +96,26 @@ export default function AppRoutes() {
           <Route path='/movimentacoes/novo' element={<AdicionarMovimentacaoPage />} />
 
           {/* Submódulo: Transferências */}
-          <Route path='/transferencias' element={<TransferenciasListPage />} />
-          <Route path='/transferencias/novo' element={<AdicionarTransferenciaPage />} />
-          <Route path='/transferencias/:id' element={<TransferenciaDetailPage />} />
+          <Route element={<GestorPatrimonioRoute />}>
+            <Route path='/transferencias' element={<TransferenciasListPage />} />
+            <Route path='/transferencias/novo' element={<AdicionarTransferenciaPage />} />
+            <Route path='/transferencias/:id' element={<TransferenciaDetailPage />} />
+          </Route>
 
           {/* Submódulo: Baixas Físicas */}
           <Route path='/baixas-fisicas' element={<BaixasListPage />} />
           <Route path='/baixas-fisicas/novo' element={<AdicionarBaixaPage />} />
-          <Route path='/baixas-fisicas/gerar-nbbpm' element={<GerarNBBPMPage />} />
+          <Route element={<GestorPatrimonioRoute />}>
+            <Route path='/baixas-fisicas/gerar-nbbpm' element={<GerarNBBPMPage />} />
+          </Route>
           <Route path='/baixas-fisicas/:id' element={<VerBaixaPage />} />
           <Route path='/baixas-fisicas/:id/solicitar-correcao' element={<SolicitarCorrecaoPage />} />
 
           {/* Submódulo: Notas de Baixa (NBBPM) — consulta somente leitura */}
-          <Route path='/nbbpm' element={<NbbpmListPage />} />
-          <Route path='/nbbpm/:id' element={<NbbpmDetailPage />} />
+          <Route element={<GestorPatrimonioRoute />}>
+            <Route path='/nbbpm' element={<NbbpmListPage />} />
+            <Route path='/nbbpm/:id' element={<NbbpmDetailPage />} />
+          </Route>
 
           {/* Módulo: Inventário */}
           <Route path='/conciliacoes' element={<GerenciamentoConciliacoesListPage />} />
@@ -143,10 +161,12 @@ export default function AppRoutes() {
           />
           <Route path='/unidades-orcamentarias/:id' element={<UnidadesOrcamentariasViewPage />} />
           {/* Submódulo: Usuários */}
-          <Route path='/usuarios' element={<UsuariosListPage />} />
-          <Route path='/usuarios/novo' element={<AdicionarUsuarioPage />} />
-          <Route path='/usuarios/:id' element={<ViewUsuarioPage />} />
-          <Route path='/usuarios/:id/editar' element={<EditarUsuarioPage />} />
+          <Route element={<GestorPatrimonioRoute />}>
+            <Route path='/usuarios' element={<UsuariosListPage />} />
+            <Route path='/usuarios/novo' element={<AdicionarUsuarioPage />} />
+            <Route path='/usuarios/:id' element={<ViewUsuarioPage />} />
+            <Route path='/usuarios/:id/editar' element={<EditarUsuarioPage />} />
+          </Route>
         </Route>
       </Route>
 
