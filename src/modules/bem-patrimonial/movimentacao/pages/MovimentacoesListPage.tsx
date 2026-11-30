@@ -123,6 +123,16 @@ type MovimentacaoSelectionUser = {
   is_gestor_patrimonio?: boolean
   is_operador_inventario?: boolean
   ua_ativa?: { id: number } | null
+  uo_ativa?: { id: number } | null
+}
+
+function isMovimentacaoEntreUosDiferentes(
+  movimentacao: MovimentacaoBemPatrimonialListItem,
+) {
+  return (
+    movimentacao.unidade_orcamentaria_origem.id !==
+    movimentacao.unidade_orcamentaria_destino.id
+  )
 }
 
 function canApproveOrRejectMovimentacaoForUser(
@@ -133,8 +143,17 @@ function canApproveOrRejectMovimentacaoForUser(
     return false
   }
 
+  const isOwner = movimentacao.solicitado_por.id === user.id
+
   if (user.is_gestor_patrimonio) {
-    return true
+    if (!isMovimentacaoEntreUosDiferentes(movimentacao)) {
+      return true
+    }
+
+    return (
+      user.uo_ativa?.id === movimentacao.unidade_orcamentaria_destino.id &&
+      !isOwner
+    )
   }
 
   if (!user.is_operador_inventario || !user.ua_ativa) {
@@ -143,7 +162,7 @@ function canApproveOrRejectMovimentacaoForUser(
 
   return (
     movimentacao.unidade_administrativa_destino.id === user.ua_ativa.id &&
-    movimentacao.solicitado_por.id !== user.id
+    !isOwner
   )
 }
 
@@ -156,7 +175,14 @@ function canCancelMovimentacaoForUser(
   }
 
   if (user.is_gestor_patrimonio) {
-    return true
+    if (!isMovimentacaoEntreUosDiferentes(movimentacao)) {
+      return true
+    }
+
+    return (
+      user.uo_ativa?.id === movimentacao.unidade_orcamentaria_origem.id ||
+      user.uo_ativa?.id === movimentacao.unidade_orcamentaria_destino.id
+    )
   }
 
   return (
