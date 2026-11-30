@@ -16,6 +16,7 @@ import { useUnidadesPagination } from "@/hooks/useUnidadesPagination"
 import { StatusBadge } from "@/components/status/StatusBadge"
 import { getBaixaStatusTone } from "../utils/status"
 import { useUnsavedChanges } from "@/components/unsaved-changes/useUnsavedChanges"
+import { useAuth } from "@/auth/useAuth"
 
 // ===================== CONSTANTES =====================
 
@@ -88,6 +89,8 @@ export default function BaixasListPage() {
         pageSize: 10,
     })
     const navigate = useNavigate()
+    const { user } = useAuth()
+    const podeGerenciar = Boolean(user?.is_gestor_patrimonio)
 
     const fetchBaixas = useCallback(async () => {
         setLoading(true)
@@ -115,6 +118,11 @@ export default function BaixasListPage() {
         .filter(b => b.status === "solicitada")
         .map(b => b.id)
 
+    // Solicitações aguardando validação e baixas aceitas só podem ser
+    // selecionadas pelo gestor. O operador permanece apenas com as baixas em
+    // elaboração, usadas na ação "Solicitar".
+    const solicitadaSelecionavelIds = podeGerenciar ? solicitadaIds : []
+
     // Baixas com status Aprovado (ACEITA) selecionáveis para a geração da
     // NBBPM em lote. Mantém todas as aceitas aqui para que seleção stale
     // (feita antes da NBBPM aparecer) ainda mostre o botão e caia na trava
@@ -125,7 +133,7 @@ export default function BaixasListPage() {
         baixas.filter(b => b.status === "aceita").map(b => b.id)
     )
 
-    const allSelectableIds = [...emElaboracaoIds, ...solicitadaIds]
+    const allSelectableIds = [...emElaboracaoIds, ...solicitadaSelecionavelIds]
 
     const allSelected =
         allSelectableIds.length > 0 &&
@@ -136,7 +144,8 @@ export default function BaixasListPage() {
             setSelectedIds([])
         } else {
             // Seleciona todas em elaboração, mas apenas a primeira solicitada
-            const primeiraSolicitada = solicitadaIds.length > 0 ? [solicitadaIds[0]] : []
+            const primeiraSolicitada =
+                solicitadaSelecionavelIds.length > 0 ? [solicitadaSelecionavelIds[0]] : []
             setSelectedIds([...emElaboracaoIds, ...primeiraSolicitada])
         }
     }
@@ -278,9 +287,10 @@ export default function BaixasListPage() {
         return baixas.map((b) => {
             const jaTemNbbpm = b.status === "aceita" && possuiNbbpm(b)
             const isSelectable =
-                b.status === "solicitada" ||
                 b.status === STATUS_EM_ELABORACAO ||
-                (b.status === "aceita" && !jaTemNbbpm)
+                (podeGerenciar &&
+                    (b.status === "solicitada" ||
+                        (b.status === "aceita" && !jaTemNbbpm)))
             const isChecked = selectedIds.includes(b.id)
             return (
                 <tr
@@ -400,7 +410,7 @@ export default function BaixasListPage() {
                     {/* "Aprovar"/"Recusar" — atalho para a tela "Validar Baixa".
                         Como o destino é uma única baixa, ambos os botões levam
                         ao mesmo lugar: a primeira baixa "solicitada" selecionada. */}
-                    {selectedSolicitadas.length > 0 && (
+                    {podeGerenciar && selectedSolicitadas.length > 0 && (
                         <>
                             <Button
                                 onClick={handleIrParaValidacao}
@@ -422,7 +432,7 @@ export default function BaixasListPage() {
                     {/* "Gerar NBBPM": disponível quando há Baixas com status
                         Aprovado selecionadas. Leva à tela de cadastro das
                         informações básicas da NBBPM consolidada. */}
-                    {selectedAceitas.length > 0 && (
+                    {podeGerenciar && selectedAceitas.length > 0 && (
                         <Button
                             onClick={handleGerarNbbpm}
                             className="h-10 px-6 bg-[#2F7D57] text-white font-semibold rounded-md transition-colors hover:bg-[#256947]"

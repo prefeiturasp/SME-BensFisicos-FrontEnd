@@ -107,27 +107,41 @@ interface PermissaoBaixa {
     readonly podeEditar: boolean
     readonly podeExibirBotaoEditar: boolean
     readonly isValidando: boolean
+    readonly podeValidar: boolean
+    readonly isCriador: boolean
 }
 
 function getPermissaoBaixa(
     baixa: BaixaFisicaDetail | null,
-    user: { readonly is_gestor_patrimonio?: boolean; readonly is_superuser?: boolean } | null | undefined,
+    user: { readonly id?: number; readonly is_gestor_patrimonio?: boolean } | null | undefined,
     modoEdicao: boolean,
 ): PermissaoBaixa {
     const isEmElaboracao = baixa?.status === STATUS_EM_ELABORACAO
-    // Correção do número do processo — apenas Gestor (ou superuser) em baixa
+    // Correção do número do processo — apenas Gestor em baixa
     // Aceita sem Nota gerada (numero_nbbpm vazio).
-    const isGestorPatrimonio = user?.is_gestor_patrimonio === true || user?.is_superuser === true
+    const gestorPatrimonio = user?.is_gestor_patrimonio === true
     const isAceita = baixa?.status === "aceita"
     const semNbbpm = isSemNbbpm(baixa?.numero_nbbpm, baixa?.nbbpm_id)
-    const podeCorrigirProcesso = isGestorPatrimonio && isAceita && semNbbpm
+    const podeCorrigirProcesso = gestorPatrimonio && isAceita && semNbbpm
     // Operador em Aceita recebe 403 no backend — botão nem aparece.
-    const podeEditarAceita = isGestorPatrimonio && isAceita && semNbbpm
+    const podeEditarAceita = gestorPatrimonio && isAceita && semNbbpm
     const podeEditar = (isEmElaboracao || podeEditarAceita) && modoEdicao
     const podeExibirBotaoEditar = (isEmElaboracao || podeEditarAceita) && !modoEdicao
     // Tela "Validar Baixa" — apenas para baixas com status "solicitada"
     const isValidando = baixa?.status === "solicitada"
-    return { isEmElaboracao, isAceita, podeCorrigirProcesso, podeEditarAceita, podeEditar, podeExibirBotaoEditar, isValidando }
+    const isCriador =
+        user?.id != null && baixa?.criado_por?.id != null && user.id === baixa.criado_por.id
+    return {
+        isEmElaboracao,
+        isAceita,
+        podeCorrigirProcesso,
+        podeEditarAceita,
+        podeEditar,
+        podeExibirBotaoEditar,
+        isValidando,
+        podeValidar: gestorPatrimonio,
+        isCriador,
+    }
 }
 
 interface EstadoValidacao {
@@ -570,8 +584,15 @@ export default function VerBaixaPage() {
 
     // ── Derivados ────────────────────────────────────────────────────────
 
-    const { isAceita, podeCorrigirProcesso, podeEditar, podeExibirBotaoEditar, isValidando } =
-        getPermissaoBaixa(baixa, user, modoEdicao)
+    const {
+        isAceita,
+        podeCorrigirProcesso,
+        podeEditar,
+        podeExibirBotaoEditar,
+        isValidando,
+        podeValidar,
+        isCriador,
+    } = getPermissaoBaixa(baixa, user, modoEdicao)
     const { navigateAfterCommit } = useUnsavedChanges(
         hasChanges || checkedIds.size > 0,
         hasChanges ? "edit" : "selection",
@@ -587,6 +608,9 @@ export default function VerBaixaPage() {
 
     const { itensFiltrados, todosValidados, todosFiltradosValidados } =
         getEstadoValidacao(baixa, checkedIds, filtroValidacao)
+
+    const possuiItensPendentes = (baixa?.itens?.length ?? 0) > 0 && !todosValidados
+    const podeSolicitarCorrecao = isValidando && isCriador && possuiItensPendentes
 
     // ── Handlers — modo edição ──────────────────────────────────────────
 
@@ -883,19 +907,18 @@ export default function VerBaixaPage() {
                     )}
 
                     {/* Ações da tela "Validar Baixa" — apenas status "solicitada" */}
-                    {isValidando && (
+                    {podeSolicitarCorrecao && (
+                        <Button
+                            type="button"
+                            onClick={handleIrParaSolicitarCorrecao}
+                            className={ACTION_BUTTON_CLASS}
+                        >
+                            Solicitar correção
+                        </Button>
+                    )}
+
+                    {isValidando && podeValidar && (
                         <>
-                            {/* "Solicitar correção" some quando todos os itens já
-                                estão validados (replica o protótipo) */}
-                            {!todosValidados && (
-                                <Button
-                                    type="button"
-                                    onClick={handleIrParaSolicitarCorrecao}
-                                    className={ACTION_BUTTON_CLASS}
-                                >
-                                    Solicitar correção
-                                </Button>
-                            )}
                             <Button
                                 type="button"
                                 onClick={() => setShowRecusarModal(true)}

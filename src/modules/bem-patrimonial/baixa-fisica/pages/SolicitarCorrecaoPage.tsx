@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import { baixaFisicaService } from "../service/baixas.service"
 import { BannerErrosValidacao } from "../components/BannerErrosValidacao"
 import type { BaixaFisicaDetail } from "../types/baixas-fisicas.types"
+import { useAuth } from "@/auth/useAuth"
 
 const ACTION_BUTTON_CLASS =
     "h-10 px-5 bg-white border border-[#2F7D57] text-[#2F7D57] hover:bg-[#2F7D57] hover:text-white font-semibold rounded-md transition-colors flex items-center gap-2 text-sm"
@@ -28,6 +29,7 @@ const ACTION_BUTTON_CLASS =
 export default function SolicitarCorrecaoPage() {
     const navigate = useNavigate()
     const { id } = useParams()
+    const { user } = useAuth()
 
     const [baixa, setBaixa] = useState<BaixaFisicaDetail | null>(null)
     const [loading, setLoading] = useState(true)
@@ -55,6 +57,18 @@ export default function SolicitarCorrecaoPage() {
         }
         fetchBaixa()
     }, [id])
+
+    const podeAcessar =
+        baixa?.status === "solicitada" &&
+        user?.id != null &&
+        baixa?.criado_por?.id != null &&
+        user.id === baixa.criado_por.id
+
+    useEffect(() => {
+        if (!loading && baixa && !podeAcessar) {
+            navigate(`/baixas-fisicas/${baixa.id}`, { replace: true })
+        }
+    }, [baixa, loading, navigate, podeAcessar])
 
     const handleSolicitarCorrecao = form.handleSubmit(async (values) => {
         if (!baixa) return
@@ -93,6 +107,14 @@ export default function SolicitarCorrecaoPage() {
 
     if (!baixa) {
         return <div className="p-8 text-sm text-gray-500">Baixa não encontrada</div>
+    }
+
+    if (!podeAcessar) {
+        return (
+            <div className="p-8 text-sm text-gray-500">
+                Você não tem permissão para solicitar correção desta baixa.
+            </div>
+        )
     }
 
     const ua = baixa.unidade_administrativa_origem
