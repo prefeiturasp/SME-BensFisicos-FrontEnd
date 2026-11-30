@@ -100,7 +100,7 @@ export default function UsuariosListPage() {
     const carregarUnidadesDoEscopo = async () => {
       try {
         const { data: me } = await authService.getCurrentUser()
-        setCanManage(Boolean(me.is_superuser || me.is_gestor_patrimonio))
+        setCanManage(Boolean(me.is_gestor_patrimonio))
 
         const grupos = me.opcoes_escopo?.grupos ?? []
         const uas: EscopoUa[] = grupos.flatMap((grupo) => grupo.uas)

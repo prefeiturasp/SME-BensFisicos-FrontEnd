@@ -113,11 +113,9 @@ export default function MovimentacaoDetailPage() {
 
   const isGestor = !!user?.is_gestor_patrimonio
   const isOperador = !!user?.is_operador_inventario
-  const isSuperuser = !!user?.is_superuser
   const isOwner = movimentacao.solicitado_por.id === user?.id
   const canCancelMovimentacao =
-    movimentacao.status === 'enviada' &&
-    (isGestor || isSuperuser || (isOperador && isOwner))
+    movimentacao.status === 'enviada' && (isGestor || (isOperador && isOwner))
 
   const responsavelLabel = resolveResponsavelLabel(movimentacao)
   const responsavelValue = resolveUsuario(resolveResponsavelValue(movimentacao))
