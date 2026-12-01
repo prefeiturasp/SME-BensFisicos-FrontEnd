@@ -21,7 +21,7 @@ beforeEach(() => {
       email: 'superadmin@sme.prefeitura.sp.gov.br',
       rf: '1234567',
       is_superuser: true,
-      is_gestor_patrimonio: false,
+      is_gestor_patrimonio: true,
       is_operador_inventario: false,
       must_change_password: false,
       uo_ativa: null,
@@ -288,6 +288,87 @@ describe('AppSidebar', () => {
     it('exibe o atalho de Transferências dentro de Bens Patrimoniais', async () => {
       const user = userEvent.setup();
       renderSidebar();
+
+      await user.click(screen.getByRole('button', { name: /Bens Patrimoniais/i }));
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('link', { name: 'Transferência de Bens Patrimoniais' }),
+        ).toBeVisible();
+      });
+    });
+
+    it('oculta Usuários e Transferências do operador', async () => {
+      vi.mocked(useAuth).mockReturnValue({
+        isAuthenticated: true,
+        isLoading: false,
+        mustChangePassword: false,
+        user: {
+          id: 3,
+          username: 'operador',
+          nome: 'Operador',
+          email: 'operador@sme.prefeitura.sp.gov.br',
+          rf: '1231231',
+          is_superuser: false,
+          is_gestor_patrimonio: false,
+          is_operador_inventario: true,
+          must_change_password: false,
+          uo_ativa: null,
+          ua_ativa: null,
+          opcoes_escopo: { grupos: [] },
+        },
+        login: vi.fn(),
+        logout: vi.fn(),
+        isLoggingIn: false,
+        loginError: null,
+        loginAsync: vi.fn(),
+      });
+
+      const user = userEvent.setup();
+      renderSidebar();
+
+      expect(screen.queryByRole('link', { name: 'Usuários' })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Bens Patrimoniais/i }));
+
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: 'Bens Patrimoniais' })).toBeVisible();
+      });
+      expect(
+        screen.queryByRole('link', { name: 'Transferência de Bens Patrimoniais' }),
+      ).not.toBeInTheDocument();
+    });
+
+    it('mantém Usuários e Transferências para gestor', async () => {
+      vi.mocked(useAuth).mockReturnValue({
+        isAuthenticated: true,
+        isLoading: false,
+        mustChangePassword: false,
+        user: {
+          id: 2,
+          username: 'gestor',
+          nome: 'Gestor',
+          email: 'gestor@sme.prefeitura.sp.gov.br',
+          rf: '7654321',
+          is_superuser: false,
+          is_gestor_patrimonio: true,
+          is_operador_inventario: false,
+          must_change_password: false,
+          uo_ativa: null,
+          ua_ativa: null,
+          opcoes_escopo: { grupos: [] },
+        },
+        login: vi.fn(),
+        logout: vi.fn(),
+        isLoggingIn: false,
+        loginError: null,
+        loginAsync: vi.fn(),
+      });
+
+      const user = userEvent.setup();
+      renderSidebar();
+
+      expect(screen.getByRole('link', { name: 'Usuários' })).toBeVisible();
 
       await user.click(screen.getByRole('button', { name: /Bens Patrimoniais/i }));
 

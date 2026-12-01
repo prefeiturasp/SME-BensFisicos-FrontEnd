@@ -236,9 +236,10 @@ export default function BemEditPage() {
   }, [id, form, navigate])
 
   const isGestor = user?.is_gestor_patrimonio
-  const isBaixaFisica = status === 'baixa_fisica' || status === 'laudado_para_baixa'
+  const statusBloqueiaEdicao =
+    status === 'baixa_fisica' || status === 'laudado_para_baixa' || status === 'transferido'
   const podeEditarEscopo = bem ? userHasAccessToBemUa(user, bem) : false
-  const podeEditar = !!isGestor && !isBaixaFisica && podeEditarEscopo
+  const podeEditar = !!isGestor && !statusBloqueiaEdicao && podeEditarEscopo
 
   useEffect(() => {
     if (!loading && bem && !podeEditar) {

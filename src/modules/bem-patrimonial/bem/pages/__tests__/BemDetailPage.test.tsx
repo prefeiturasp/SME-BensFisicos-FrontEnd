@@ -345,6 +345,31 @@ describe('BemDetailPage', () => {
    })
 
 
+   it('bloqueia Editar de bem transferido e exibe o motivo', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(bemServiceModule.bemService, 'retrieve')
+        .mockResolvedValue({
+        ...bemMock,
+        status: 'transferido',
+        status_display: 'Transferido',
+        } as any)
+
+    ;(useAuth as any).mockReturnValue({
+        user: userGestorComAcesso,
+    })
+
+    renderPage()
+
+    const editar = await screen.findByRole('button', { name: 'Editar' })
+    expect(editar).toBeDisabled()
+
+    await user.hover(editar)
+
+    expect(
+      (await screen.findAllByText('Este bem não pode ser editado por estar com status Transferido.')).length,
+    ).toBeGreaterThan(0)
+   })
+
    it('não deve exibir Editar se user for undefined', async () => {
     vi.spyOn(bemServiceModule.bemService, 'retrieve')
         .mockResolvedValue(bemMock as any)

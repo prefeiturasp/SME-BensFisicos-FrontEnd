@@ -86,6 +86,12 @@ const bemBaixaFisicaMock = {
   status_display: 'Baixa Física',
 }
 
+const bemTransferidoMock = {
+  ...bemMock,
+  status: 'transferido',
+  status_display: 'Transferido',
+}
+
 const bemSemNumeracaoMock = {
   ...bemMock,
   numero_patrimonial: null,
@@ -293,6 +299,20 @@ describe('BemEditPage', () => {
 
     const input = await screen.findByDisplayValue('Notebook Dell')
     expect(input).toBeDisabled()
+    expect(screen.queryByText('Salvar')).not.toBeInTheDocument()
+  })
+
+  it('redireciona o acesso direto à edição de bem transferido', async () => {
+    vi.spyOn(bemServiceModule.bemService, 'retrieve').mockResolvedValue(
+      bemTransferidoMock as any
+    )
+    ;(useAuth as any).mockReturnValue({
+      user: userGestorAutorizado,
+    })
+
+    renderGuardedPage()
+
+    expect(await screen.findByText('Detail Page')).toBeInTheDocument()
     expect(screen.queryByText('Salvar')).not.toBeInTheDocument()
   })
 

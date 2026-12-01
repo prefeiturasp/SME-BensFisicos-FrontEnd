@@ -194,7 +194,11 @@ describe("VerBaixaPage", () => {
 
     beforeEach(() => {
         vi.clearAllMocks()
-        mockUserState.user = null
+        mockUserState.user = {
+            id: 1,
+            is_gestor_patrimonio: true,
+            is_superuser: false,
+        } as never
         vi.mocked(bemService.list).mockResolvedValue({
             results: [makeBem()],
             count: 1,
@@ -740,6 +744,57 @@ describe("VerBaixaPage", () => {
         await waitFor(() =>
             expect(screen.getByText("Validar Baixa Física de Bem Patrimonial")).toBeInTheDocument()
         )
+    })
+
+    it("operador criador vê Solicitar correção, mas não vê Aceitar nem Recusar", async () => {
+        mockUserState.user = { id: 1, is_gestor_patrimonio: false, is_superuser: false } as never
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [makeBaixaItem(10, { numero_patrimonial: "PAT-010", nome: "Mesa" })],
+            })
+        )
+        renderPage()
+
+        await waitFor(() => expect(screen.getByText("Solicitar correção")).toBeInTheDocument())
+        expect(screen.queryByText("Aceitar")).not.toBeInTheDocument()
+        expect(screen.queryByText("Recusar")).not.toBeInTheDocument()
+    })
+
+    it("operador que não é criador não vê nenhuma ação de validação", async () => {
+        mockUserState.user = { id: 99, is_gestor_patrimonio: false, is_superuser: false } as never
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [makeBaixaItem(10)],
+            })
+        )
+        renderPage()
+
+        await waitFor(() =>
+            expect(screen.getByText("Validar Baixa Física de Bem Patrimonial")).toBeInTheDocument()
+        )
+        expect(screen.queryByText("Solicitar correção")).not.toBeInTheDocument()
+        expect(screen.queryByText("Aceitar")).not.toBeInTheDocument()
+        expect(screen.queryByText("Recusar")).not.toBeInTheDocument()
+    })
+
+    it("gestor que não é criador mantém Aceitar/Recusar e também vê Solicitar correção", async () => {
+        mockUserState.user = { id: 2, is_gestor_patrimonio: true, is_superuser: false } as never
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [makeBaixaItem(10)],
+            })
+        )
+        renderPage()
+
+        await waitFor(() => expect(screen.getByText("Aceitar")).toBeInTheDocument())
+        expect(screen.getByText("Recusar")).toBeInTheDocument()
+        expect(screen.getByText("Solicitar correção")).toBeInTheDocument()
     })
 
     it("exibe label 'Unidade Administrativa' e valor no modo validar", async () => {
@@ -1461,6 +1516,7 @@ describe("VerBaixaPage", () => {
         })
 
         it("não exibe botão Editar para status diferente de Em elaboração", async () => {
+            mockUserState.user = { id: 2, is_gestor_patrimonio: false, is_superuser: false } as never
             vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
                 makeBaixaDetail({ status: "aceita", status_display: "Aceita" })
             )

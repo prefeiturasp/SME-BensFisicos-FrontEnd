@@ -401,8 +401,8 @@ describe('NbbpmListPage', () => {
   });
 
   describe('permissões', () => {
-    it('permite superusuário', async () => {
-      mockAuth(makeUser({ is_superuser: true, is_gestor_patrimonio: false }));
+    it('permite superusuário com grupo gestor', async () => {
+      mockAuth(makeUser({ is_superuser: true, is_gestor_patrimonio: true }));
 
       renderPage();
 

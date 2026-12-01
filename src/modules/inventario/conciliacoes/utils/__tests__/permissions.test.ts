@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { canAccessConciliacoes } from '../permissions';
 
 describe('canAccessConciliacoes', () => {
-  it('permite superusuario', () => {
-    expect(canAccessConciliacoes({ is_superuser: true })).toBe(true);
+  it('permite superusuario com grupo gestor', () => {
+    expect(
+      canAccessConciliacoes({ is_superuser: true, is_gestor_patrimonio: true }),
+    ).toBe(true);
   });
 
   it('permite gestor de patrimonio', () => {

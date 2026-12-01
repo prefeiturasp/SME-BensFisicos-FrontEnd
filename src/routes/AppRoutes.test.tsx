@@ -436,6 +436,52 @@ describe('AppRoutes', () => {
     });
   });
 
+  describe('Rotas bloqueadas para operador', () => {
+    beforeEach(() => {
+      vi.mocked(useAuth).mockReturnValue({
+        isAuthenticated: true,
+        isLoading: false,
+        mustChangePassword: false,
+        user: {
+          id: 2,
+          username: 'operador',
+          nome: 'Operador',
+          email: 'operador@example.com',
+          rf: '7654321',
+          is_superuser: false,
+          is_gestor_patrimonio: false,
+          is_operador_inventario: true,
+          must_change_password: false,
+          uo_ativa: null,
+          ua_ativa: null,
+          opcoes_escopo: { grupos: [] },
+        },
+        login: vi.fn(),
+        logout: vi.fn(),
+        isLoggingIn: false,
+        loginError: null,
+        loginAsync: vi.fn(),
+      });
+    });
+
+    it.each([
+      '/usuarios',
+      '/usuarios/novo',
+      '/transferencias',
+      '/transferencias/novo',
+      '/nbbpm',
+      '/baixas-fisicas/gerar-nbbpm',
+    ])('redireciona o acesso direto a %s para a página inicial', (path) => {
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <AppRoutes />
+        </MemoryRouter>,
+      );
+
+      expect(screen.getByTestId('home-page')).toBeInTheDocument();
+    });
+  });
+
   it('deve redirecionar para primeiro acesso quando must_change_password for true', () => {
     vi.mocked(useAuth).mockReturnValue({
       isAuthenticated: true,
