@@ -707,44 +707,6 @@ describe("BaixasListPage", () => {
             expect(screen.queryByText(/Gerar NBBPM/)).not.toBeInTheDocument()
         })
 
-        it("bloqueia com toast quando a selecionada passa a ter NBBPM (dados atualizados)", async () => {
-            vi.mocked(baixaFisicaService.list)
-                .mockResolvedValueOnce(
-                    makePaginatedResponse([
-                        makeBaixa({ id: 10, status: "aceita", status_display: "Aceita", numero_nbbpm: null }),
-                    ], 25)
-                )
-                .mockResolvedValue(
-                    makePaginatedResponse([
-                        makeBaixa({ id: 10, status: "aceita", status_display: "Aceita", numero_nbbpm: "001.0000001/2026" }),
-                    ], 25)
-                )
-
-            renderPage()
-
-            await waitFor(() => {
-                expect(
-                    screen.getAllByText("Aceita", { selector: "span" })
-                ).toHaveLength(1)
-            })
-
-            fireEvent.click(screen.getAllByRole("checkbox")[1])
-            expect(screen.getByText("Gerar NBBPM (1)")).toBeInTheDocument()
-
-            // seleção sobrevive à troca de página; os dados voltam com NBBPM
-            fireEvent.click(screen.getByRole("button", { name: "Próxima página" }))
-            await waitFor(() => {
-                expect(screen.getByText("001.0000001/2026")).toBeInTheDocument()
-            })
-
-            fireEvent.click(screen.getByText("Gerar NBBPM (1)"))
-
-            expect(toast.error).toHaveBeenCalledWith(
-                "Uma ou mais Baixas selecionadas já possuem NBBPM e não podem gerar uma nova NBBPM."
-            )
-            expect(navigateMock).not.toHaveBeenCalled()
-        })
-
         it("mantém a seleção de baixas aceitas entre páginas e envia todos os IDs com o processo único", async () => {
             const page1 = makeBaixaAceita({ id: 10 })
             const page2 = makeBaixaAceita({
@@ -817,10 +779,36 @@ describe("BaixasListPage", () => {
             expect(screen.getByText("Gerar NBBPM (2)")).toBeInTheDocument()
         })
 
+        it("selecionar todas marca baixas aceitas sem NBBPM quando não há em elaboração ou solicitada na página", async () => {
+            vi.mocked(baixaFisicaService.list).mockResolvedValue(
+                makePaginatedResponse([
+                    makeBaixaAceita({ id: 10 }),
+                    makeBaixaAceita({ id: 11 }),
+                    makeBaixaAceita({ id: 12, numero_nbbpm: "001.0000001/2026" }),
+                ])
+            )
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getAllByText("Aceita", { selector: "span" })).toHaveLength(3)
+            })
+
+            const checkboxes = screen.getAllByRole("checkbox")
+            expect(checkboxes[3]).toBeDisabled()
+
+            fireEvent.click(checkboxes[0])
+
+            expect(screen.getByText("Gerar NBBPM (2)")).toBeInTheDocument()
+            expect(checkboxes[1]).toBeChecked()
+            expect(checkboxes[2]).toBeChecked()
+            expect(checkboxes[3]).not.toBeChecked()
+        })
+
         it("selecionar todas não apaga a seleção de baixas de outras páginas", async () => {
             const page1 = makeBaixaAceita({ id: 10 })
-            const page2 = makeBaixaAceita({
-                id: 11,
+            const page2 = makeBaixa({
+                id: 20,
                 unidade_administrativa_origem: {
                     ...page1.unidade_administrativa_origem,
                     id: 2,
@@ -843,10 +831,12 @@ describe("BaixasListPage", () => {
             })
 
             fireEvent.click(screen.getAllByRole("checkbox")[0])
-            expect(screen.getByText("Gerar NBBPM (2)")).toBeInTheDocument()
+            expect(screen.getByText("Solicitar (1)")).toBeInTheDocument()
+            expect(screen.getByText("Gerar NBBPM (1)")).toBeInTheDocument()
             expect(screen.getAllByRole("checkbox")[1]).toBeChecked()
 
             fireEvent.click(screen.getAllByRole("checkbox")[0])
+            expect(screen.queryByText(/Solicitar/)).not.toBeInTheDocument()
             expect(screen.getByText("Gerar NBBPM (1)")).toBeInTheDocument()
         })
 

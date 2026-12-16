@@ -114,17 +114,6 @@ export default function BaixasListPage() {
             const res = await baixaFisicaService.list({ ...appliedFilters, page })
             setBaixas(res.results)
             setCount(res.count)
-            setSelectedBaixas(prev => {
-                if (prev.size === 0) return prev
-                let atualizou = false
-                const next = new Map(prev)
-                res.results.forEach(baixa => {
-                    if (!next.has(baixa.id)) return
-                    next.set(baixa.id, criarReferenciaSelecao(baixa))
-                    atualizou = true
-                })
-                return atualizou ? next : prev
-            })
         } finally {
             setLoading(false)
         }
@@ -150,9 +139,8 @@ export default function BaixasListPage() {
     // elaboração, usadas na ação "Solicitar".
     const solicitadaSelecionavelIds = podeGerenciar ? solicitadaIds : []
 
-    // Baixas aceitas selecionáveis para a geração da NBBPM em lote. Só entram
-    // na seleção de "Selecionar todas" quando não há nenhuma baixa em
-    // elaboração/solicitada na página.
+    // Aceitas entram no "selecionar todas" só quando não há em elaboração
+    // ou solicitada na página, para não misturar ações em lote.
     const aceitasSelecionaveisIds =
         podeGerenciar && emElaboracaoIds.length === 0 && solicitadaSelecionavelIds.length === 0
             ? baixas
