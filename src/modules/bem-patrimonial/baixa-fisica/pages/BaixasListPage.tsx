@@ -56,8 +56,22 @@ function formatDateTimeBR(dateString: string): string {
  * Uma Baixa aceita que já gerou NBBPM não pode gerar outra, então também não
  * entra na seleção em lote.
  */
-function possuiNbbpm(baixa: BaixaFisica): boolean {
+function possuiNbbpm(baixa: Pick<BaixaFisica, "numero_nbbpm">): boolean {
     return baixa.numero_nbbpm != null && baixa.numero_nbbpm !== ""
+}
+
+type BaixaSelecionada = Pick<
+    BaixaFisica,
+    "status" | "numero_processo_baixa" | "numero_nbbpm" | "unidade_administrativa_origem"
+>
+
+function criarReferenciaSelecao(baixa: BaixaFisica): BaixaSelecionada {
+    return {
+        status: baixa.status,
+        numero_processo_baixa: baixa.numero_processo_baixa,
+        numero_nbbpm: baixa.numero_nbbpm,
+        unidade_administrativa_origem: baixa.unidade_administrativa_origem,
+    }
 }
 
 // ===================== COMPONENTS =====================
@@ -69,8 +83,10 @@ export default function BaixasListPage() {
     const [loading, setLoading] = useState(true)
     const [count, setCount] = useState(0)
     const [page, setPage] = useState(1)
-    const [selectedIds, setSelectedIds] = useState<number[]>([])
-    const { navigateAfterCommit } = useUnsavedChanges(selectedIds.length > 0, "selection")
+    const [selectedBaixas, setSelectedBaixas] = useState<Map<number, BaixaSelecionada>>(
+        () => new Map()
+    )
+    const { navigateAfterCommit } = useUnsavedChanges(selectedBaixas.size > 0, "selection")
     const [actionLoading, setActionLoading] = useState(false)
 
     const [searchInput, setSearchInput] = useState("")
@@ -98,6 +114,17 @@ export default function BaixasListPage() {
             const res = await baixaFisicaService.list({ ...appliedFilters, page })
             setBaixas(res.results)
             setCount(res.count)
+            setSelectedBaixas(prev => {
+                if (prev.size === 0) return prev
+                let atualizou = false
+                const next = new Map(prev)
+                res.results.forEach(baixa => {
+                    if (!next.has(baixa.id)) return
+                    next.set(baixa.id, criarReferenciaSelecao(baixa))
+                    atualizou = true
+                })
+                return atualizou ? next : prev
+            })
         } finally {
             setLoading(false)
         }
@@ -123,57 +150,94 @@ export default function BaixasListPage() {
     // elaboração, usadas na ação "Solicitar".
     const solicitadaSelecionavelIds = podeGerenciar ? solicitadaIds : []
 
-    // Baixas com status Aprovado (ACEITA) selecionáveis para a geração da
-    // NBBPM em lote. Mantém todas as aceitas aqui para que seleção stale
-    // (feita antes da NBBPM aparecer) ainda mostre o botão e caia na trava
-    // de toast do handleGerarNbbpm. O bloqueio upfront é feito no checkbox
-    // via isSelectable/jaTemNbbpm. Só entram na seleção de "Selecionar
-    // todas" quando não há nenhuma baixa em elaboração/solicitada na página.
-    const aceitaIds = new Set(
-        baixas.filter(b => b.status === "aceita").map(b => b.id)
-    )
+    // Baixas aceitas selecionáveis para a geração da NBBPM em lote. Só entram
+    // na seleção de "Selecionar todas" quando não há nenhuma baixa em
+    // elaboração/solicitada na página.
+    const aceitasSelecionaveisIds =
+        podeGerenciar && emElaboracaoIds.length === 0 && solicitadaSelecionavelIds.length === 0
+            ? baixas
+                .filter(b => b.status === "aceita" && !possuiNbbpm(b))
+                .map(b => b.id)
+            : []
 
-    const allSelectableIds = [...emElaboracaoIds, ...solicitadaSelecionavelIds]
+    const allSelectableIds = [
+        ...emElaboracaoIds,
+        ...solicitadaSelecionavelIds,
+        ...aceitasSelecionaveisIds,
+    ]
 
     const allSelected =
         allSelectableIds.length > 0 &&
-        allSelectableIds.every(id => selectedIds.includes(id))
+        allSelectableIds.every(id => selectedBaixas.has(id))
 
     const toggleSelectAll = () => {
-        if (allSelected) {
-            setSelectedIds([])
-        } else {
-            // Seleciona todas em elaboração, mas apenas a primeira solicitada
+        setSelectedBaixas(prev => {
+            const next = new Map(prev)
+            if (allSelected) {
+                allSelectableIds.forEach(id => next.delete(id))
+                return next
+            }
+
             const primeiraSolicitada =
-                solicitadaSelecionavelIds.length > 0 ? [solicitadaSelecionavelIds[0]] : []
-            setSelectedIds([...emElaboracaoIds, ...primeiraSolicitada])
-        }
+                solicitadaSelecionavelIds.length > 0 ? solicitadaSelecionavelIds[0] : undefined
+
+            if (primeiraSolicitada !== undefined) {
+                for (const [selectedId, baixa] of next) {
+                    if (baixa.status === "solicitada") next.delete(selectedId)
+                }
+            }
+
+            const idsParaSelecionar = [
+                ...emElaboracaoIds,
+                ...(primeiraSolicitada !== undefined ? [primeiraSolicitada] : []),
+                ...aceitasSelecionaveisIds,
+            ]
+            idsParaSelecionar.forEach(id => {
+                const baixa = baixas.find(b => b.id === id)
+                if (baixa) next.set(id, criarReferenciaSelecao(baixa))
+            })
+            return next
+        })
     }
 
     const toggleSelect = (id: number) => {
         const b = baixas.find(x => x.id === id)
-        const isSolicitada = b?.status === "solicitada"
+        if (!b) return
+        const isSolicitada = b.status === "solicitada"
 
-        setSelectedIds(prev => {
-            if (prev.includes(id)) return prev.filter(x => x !== id)
+        setSelectedBaixas(prev => {
+            const next = new Map(prev)
+            if (next.has(id)) {
+                next.delete(id)
+                return next
+            }
             // Baixas "solicitada" só permitem 1 selecionada por vez
             if (isSolicitada) {
-                const semSolicitadas = prev.filter(x => !solicitadaIds.includes(x))
-                return [...semSolicitadas, id]
+                for (const [selectedId, baixa] of next) {
+                    if (baixa.status === "solicitada") next.delete(selectedId)
+                }
             }
-            return [...prev, id]
+            next.set(id, criarReferenciaSelecao(b))
+            return next
         })
     }
 
-    const selectedEmElaboracao = selectedIds.filter(id => emElaboracaoIds.includes(id))
-    const selectedSolicitadas = selectedIds.filter(id => solicitadaIds.includes(id))
-    const selectedAceitas = selectedIds.filter(id => aceitaIds.has(id))
+    const selectedEntries = Array.from(selectedBaixas.entries())
+    const selectedEmElaboracao = selectedEntries
+        .filter(([, baixa]) => baixa.status === STATUS_EM_ELABORACAO)
+        .map(([id]) => id)
+    const selectedSolicitadas = selectedEntries
+        .filter(([, baixa]) => baixa.status === "solicitada")
+        .map(([id]) => id)
+    const selectedAceitas = selectedEntries.filter(
+        ([, baixa]) => baixa.status === "aceita"
+    )
 
     // ===================== HANDLERS =====================
 
     const handleSearch = () => {
         setPage(1)
-        setSelectedIds([])
+        setSelectedBaixas(new Map())
 
         const dateFrom = dateRangeInput?.from ? format(dateRangeInput.from, "yyyy-MM-dd") : undefined
         const dateTo = dateRangeInput?.to ? format(dateRangeInput.to, "yyyy-MM-dd") : undefined
@@ -219,7 +283,7 @@ export default function BaixasListPage() {
         setActionLoading(true)
         try {
             await Promise.all(selectedEmElaboracao.map(id => baixaFisicaService.enviarSolicitacao(id)))
-            setSelectedIds([])
+            setSelectedBaixas(new Map())
             toast.success(
                 selectedEmElaboracao.length > 1
                     ? "Baixas Físicas solicitadas com sucesso."
@@ -249,7 +313,10 @@ export default function BaixasListPage() {
     // Trava de NBBPM existente: Baixas que já possuem NBBPM não entram.
     const handleGerarNbbpm = () => {
         if (selectedAceitas.length === 0) return
-        const selecionadas = baixas.filter(b => selectedAceitas.includes(b.id))
+        const selecionadas = selectedAceitas.map(([id, baixa]) => ({
+            id,
+            ...baixa,
+        }))
         if (selecionadas.some(possuiNbbpm)) {
             toast.error("Uma ou mais Baixas selecionadas já possuem NBBPM e não podem gerar uma nova NBBPM.")
             return
@@ -260,8 +327,9 @@ export default function BaixasListPage() {
             return
         }
         const processoUnico = [...processos][0] ?? ""
+        const baixaIds = selecionadas.map(b => b.id)
         navigateAfterCommit(() => navigate("/baixas-fisicas/gerar-nbbpm", {
-            state: { baixaIds: selectedAceitas, processo: processoUnico },
+            state: { baixaIds, processo: processoUnico },
         }))
     }
 
@@ -291,7 +359,7 @@ export default function BaixasListPage() {
                 (podeGerenciar &&
                     (b.status === "solicitada" ||
                         (b.status === "aceita" && !jaTemNbbpm)))
-            const isChecked = selectedIds.includes(b.id)
+            const isChecked = selectedBaixas.has(b.id)
             return (
                 <tr
                     key={b.id}
