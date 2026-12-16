@@ -139,6 +139,21 @@ function makePaginatedResponse(results: BaixaFisica[], count = results.length) {
     }
 }
 
+function makeBaixaAceita(overrides: Partial<BaixaFisica> = {}): BaixaFisica {
+    return makeBaixa({
+        status: "aceita",
+        status_display: "Aceita",
+        numero_processo_baixa: "6016.2025/0117371-7",
+        ...overrides,
+    })
+}
+
+function mockBaixasPorPagina(pagina1: BaixaFisica, pagina2: BaixaFisica) {
+    vi.mocked(baixaFisicaService.list).mockImplementation(async (params) =>
+        makePaginatedResponse(params?.page === 2 ? [pagina2] : [pagina1], 25)
+    )
+}
+
 function renderPage() {
     return render(
         <MemoryRouter>
@@ -730,6 +745,144 @@ describe("BaixasListPage", () => {
             expect(navigateMock).not.toHaveBeenCalled()
         })
 
+        it("mantém a seleção de baixas aceitas entre páginas e envia todos os IDs com o processo único", async () => {
+            const page1 = makeBaixaAceita({ id: 10 })
+            const page2 = makeBaixaAceita({
+                id: 11,
+                unidade_administrativa_origem: {
+                    ...page1.unidade_administrativa_origem,
+                    id: 2,
+                    sigla: "UA-02",
+                },
+            })
+            mockBaixasPorPagina(page1, page2)
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getByText("UA-01")).toBeInTheDocument()
+            })
+
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+            expect(screen.getByText("Gerar NBBPM (1)")).toBeInTheDocument()
+
+            fireEvent.click(screen.getByRole("button", { name: "Próxima página" }))
+            await waitFor(() => {
+                expect(screen.getByText("UA-02")).toBeInTheDocument()
+            })
+
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+            expect(screen.getByText("Gerar NBBPM (2)")).toBeInTheDocument()
+
+            fireEvent.click(screen.getByText("Gerar NBBPM (2)"))
+
+            expect(navigateMock).toHaveBeenCalledWith("/baixas-fisicas/gerar-nbbpm", {
+                state: { baixaIds: [10, 11], processo: "6016.2025/0117371-7" },
+            })
+            expect(toast.error).not.toHaveBeenCalled()
+        })
+
+        it("mantém o checkbox marcado ao voltar para a página anterior", async () => {
+            const page1 = makeBaixaAceita({ id: 10 })
+            const page2 = makeBaixaAceita({
+                id: 11,
+                unidade_administrativa_origem: {
+                    ...page1.unidade_administrativa_origem,
+                    id: 2,
+                    sigla: "UA-02",
+                },
+            })
+            mockBaixasPorPagina(page1, page2)
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getByText("UA-01")).toBeInTheDocument()
+            })
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+
+            fireEvent.click(screen.getByRole("button", { name: "Próxima página" }))
+            await waitFor(() => {
+                expect(screen.getByText("UA-02")).toBeInTheDocument()
+            })
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+            expect(screen.getByText("Gerar NBBPM (2)")).toBeInTheDocument()
+
+            fireEvent.click(screen.getByRole("button", { name: "Página anterior" }))
+            await waitFor(() => {
+                expect(screen.getByText("UA-01")).toBeInTheDocument()
+            })
+
+            expect(screen.getAllByRole("checkbox")[1]).toBeChecked()
+            expect(screen.getByText("Gerar NBBPM (2)")).toBeInTheDocument()
+        })
+
+        it("selecionar todas não apaga a seleção de baixas de outras páginas", async () => {
+            const page1 = makeBaixaAceita({ id: 10 })
+            const page2 = makeBaixaAceita({
+                id: 11,
+                unidade_administrativa_origem: {
+                    ...page1.unidade_administrativa_origem,
+                    id: 2,
+                    sigla: "UA-02",
+                },
+            })
+            mockBaixasPorPagina(page1, page2)
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getByText("UA-01")).toBeInTheDocument()
+            })
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+            expect(screen.getByText("Gerar NBBPM (1)")).toBeInTheDocument()
+
+            fireEvent.click(screen.getByRole("button", { name: "Próxima página" }))
+            await waitFor(() => {
+                expect(screen.getByText("UA-02")).toBeInTheDocument()
+            })
+
+            fireEvent.click(screen.getAllByRole("checkbox")[0])
+            expect(screen.getByText("Gerar NBBPM (2)")).toBeInTheDocument()
+            expect(screen.getAllByRole("checkbox")[1]).toBeChecked()
+
+            fireEvent.click(screen.getAllByRole("checkbox")[0])
+            expect(screen.getByText("Gerar NBBPM (1)")).toBeInTheDocument()
+        })
+
+        it("bloqueia com toast e não navega quando baixas aceitas de páginas diferentes têm processos divergentes", async () => {
+            const page1 = makeBaixaAceita({ id: 10 })
+            const page2 = makeBaixaAceita({
+                id: 11,
+                numero_processo_baixa: "6016.2025/0000000-0",
+                unidade_administrativa_origem: {
+                    ...page1.unidade_administrativa_origem,
+                    id: 2,
+                    sigla: "UA-02",
+                },
+            })
+            mockBaixasPorPagina(page1, page2)
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getByText("UA-01")).toBeInTheDocument()
+            })
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+
+            fireEvent.click(screen.getByRole("button", { name: "Próxima página" }))
+            await waitFor(() => {
+                expect(screen.getByText("UA-02")).toBeInTheDocument()
+            })
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+            fireEvent.click(screen.getByText("Gerar NBBPM (2)"))
+
+            expect(toast.error).toHaveBeenCalledWith(
+                "As Baixas selecionadas possuem Números de Processo divergentes. A NBBPM só pode ser gerada com Baixas do mesmo Número de Processo."
+            )
+            expect(navigateMock).not.toHaveBeenCalled()
+        })
+
         it("nao permite selecionar baixa aceita que ja possui NBBPM", async () => {
             vi.mocked(baixaFisicaService.list).mockResolvedValue(
                 makePaginatedResponse([
@@ -782,6 +935,31 @@ describe("BaixasListPage", () => {
                     })
                 )
             })
+        })
+
+        it("limpa a seleção ao aplicar busca ou filtro", async () => {
+            vi.mocked(baixaFisicaService.list).mockResolvedValue(
+                makePaginatedResponse([makeBaixaAceita({ id: 10 })], 25)
+            )
+
+            renderPage()
+
+            await waitFor(() => {
+                expect(screen.getByText("UA-01")).toBeInTheDocument()
+            })
+
+            fireEvent.click(screen.getAllByRole("checkbox")[1])
+            expect(screen.getByText("Gerar NBBPM (1)")).toBeInTheDocument()
+
+            fireEvent.change(screen.getByLabelText("Pesquisa por Número, Nome ou NBBPM"), {
+                target: { value: "10" },
+            })
+            fireEvent.click(screen.getByText("Filtrar"))
+
+            await waitFor(() => {
+                expect(screen.queryByText(/Gerar NBBPM/)).not.toBeInTheDocument()
+            })
+            expect(screen.getAllByRole("checkbox")[1]).not.toBeChecked()
         })
 
         it("alterna ordenação ao clicar no cabeçalho", async () => {

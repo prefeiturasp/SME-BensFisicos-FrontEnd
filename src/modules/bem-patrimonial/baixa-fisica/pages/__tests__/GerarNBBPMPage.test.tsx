@@ -520,6 +520,35 @@ describe("GerarNBBPMPage", () => {
             )
         })
 
+        it("recebe todos os IDs selecionados entre páginas e mantém o payload com a seleção completa", async () => {
+            mockLocationState = {
+                baixaIds: [10, 11, 25],
+                processo: "6016.2025/0117371-7",
+            }
+            vi.mocked(baixaFisicaService.gerarNbbpmLote).mockResolvedValueOnce(
+                makeNbbpm({ baixas: [10, 11, 25] })
+            )
+
+            renderPage()
+
+            expect(
+                screen.getByText(/3 Baixa\(s\) Física\(s\) selecionada\(s\)/i)
+            ).toBeInTheDocument()
+            preencherSomenteCamposEditaveis()
+
+            await confirmarGeracao()
+
+            await waitFor(() => {
+                expect(baixaFisicaService.gerarNbbpmLote).toHaveBeenCalledWith({
+                    baixas: [10, 11, 25],
+                    numero_processo_baixa: "6016.2025/0117371-7",
+                    data_autorizacao: "2026-05-08",
+                    responsavel: "Responsavel Teste",
+                    numero_processo_destinacao_final: "",
+                })
+            })
+        })
+
         it("exibe toast com a mensagem de divergência do backend e não limpa o processo travado", async () => {
             const mensagemDivergencia = "As Baixas selecionadas possuem Números de Processo divergentes. A NBBPM só pode ser gerada com Baixas do mesmo Número de Processo."
             mockLocationState = { baixaIds: [10, 11], processo: "6016.2025/0117371-7" }
