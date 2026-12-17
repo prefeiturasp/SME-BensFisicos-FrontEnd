@@ -86,7 +86,11 @@ export default function BaixasListPage() {
     const [selectedBaixas, setSelectedBaixas] = useState<Map<number, BaixaSelecionada>>(
         () => new Map()
     )
-    const { navigateAfterCommit } = useUnsavedChanges(selectedBaixas.size > 0, "selection")
+    const [selectedSolicitadaId, setSelectedSolicitadaId] = useState<number | null>(null)
+    const { navigateAfterCommit } = useUnsavedChanges(
+        selectedBaixas.size > 0 || selectedSolicitadaId !== null,
+        "selection"
+    )
     const [actionLoading, setActionLoading] = useState(false)
 
     const [searchInput, setSearchInput] = useState("")
@@ -138,6 +142,8 @@ export default function BaixasListPage() {
     // selecionadas pelo gestor. O operador permanece apenas com as baixas em
     // elaboração, usadas na ação "Solicitar".
     const solicitadaSelecionavelIds = podeGerenciar ? solicitadaIds : []
+    const primeiraSolicitadaSelecionavel =
+        solicitadaSelecionavelIds.length > 0 ? solicitadaSelecionavelIds[0] : undefined
 
     // Aceitas entram no "selecionar todas" só quando não há em elaboração
     // ou solicitada na página, para não misturar ações em lote.
@@ -148,15 +154,15 @@ export default function BaixasListPage() {
                 .map(b => b.id)
             : []
 
-    const allSelectableIds = [
-        ...emElaboracaoIds,
-        ...solicitadaSelecionavelIds,
-        ...aceitasSelecionaveisIds,
-    ]
+    const allSelectableIds = [...emElaboracaoIds, ...aceitasSelecionaveisIds]
+    const possuiItensSelecionaveis =
+        allSelectableIds.length > 0 || primeiraSolicitadaSelecionavel !== undefined
 
     const allSelected =
-        allSelectableIds.length > 0 &&
-        allSelectableIds.every(id => selectedBaixas.has(id))
+        possuiItensSelecionaveis &&
+        allSelectableIds.every(id => selectedBaixas.has(id)) &&
+        (primeiraSolicitadaSelecionavel === undefined ||
+            selectedSolicitadaId === primeiraSolicitadaSelecionavel)
 
     const toggleSelectAll = () => {
         setSelectedBaixas(prev => {
@@ -166,44 +172,31 @@ export default function BaixasListPage() {
                 return next
             }
 
-            const primeiraSolicitada =
-                solicitadaSelecionavelIds.length > 0 ? solicitadaSelecionavelIds[0] : undefined
-
-            if (primeiraSolicitada !== undefined) {
-                for (const [selectedId, baixa] of next) {
-                    if (baixa.status === "solicitada") next.delete(selectedId)
-                }
-            }
-
-            const idsParaSelecionar = [
-                ...emElaboracaoIds,
-                ...(primeiraSolicitada !== undefined ? [primeiraSolicitada] : []),
-                ...aceitasSelecionaveisIds,
-            ]
-            idsParaSelecionar.forEach(id => {
+            for (const id of allSelectableIds) {
                 const baixa = baixas.find(b => b.id === id)
                 if (baixa) next.set(id, criarReferenciaSelecao(baixa))
-            })
+            }
             return next
         })
+        setSelectedSolicitadaId(
+            allSelected ? null : (primeiraSolicitadaSelecionavel ?? null)
+        )
     }
 
     const toggleSelect = (id: number) => {
         const b = baixas.find(x => x.id === id)
         if (!b) return
-        const isSolicitada = b.status === "solicitada"
+
+        if (b.status === "solicitada") {
+            setSelectedSolicitadaId(prev => (prev === id ? null : id))
+            return
+        }
 
         setSelectedBaixas(prev => {
             const next = new Map(prev)
             if (next.has(id)) {
                 next.delete(id)
                 return next
-            }
-            // Baixas "solicitada" só permitem 1 selecionada por vez
-            if (isSolicitada) {
-                for (const [selectedId, baixa] of next) {
-                    if (baixa.status === "solicitada") next.delete(selectedId)
-                }
             }
             next.set(id, criarReferenciaSelecao(b))
             return next
@@ -214,18 +207,25 @@ export default function BaixasListPage() {
     const selectedEmElaboracao = selectedEntries
         .filter(([, baixa]) => baixa.status === STATUS_EM_ELABORACAO)
         .map(([id]) => id)
-    const selectedSolicitadas = selectedEntries
-        .filter(([, baixa]) => baixa.status === "solicitada")
-        .map(([id]) => id)
+    const selectedSolicitadas =
+        selectedSolicitadaId !== null && solicitadaIds.includes(selectedSolicitadaId)
+            ? [selectedSolicitadaId]
+            : []
     const selectedAceitas = selectedEntries.filter(
         ([, baixa]) => baixa.status === "aceita"
     )
 
     // ===================== HANDLERS =====================
 
+    const handlePageChange = (nextPage: number) => {
+        setSelectedSolicitadaId(null)
+        setPage(nextPage)
+    }
+
     const handleSearch = () => {
         setPage(1)
         setSelectedBaixas(new Map())
+        setSelectedSolicitadaId(null)
 
         const dateFrom = dateRangeInput?.from ? format(dateRangeInput.from, "yyyy-MM-dd") : undefined
         const dateTo = dateRangeInput?.to ? format(dateRangeInput.to, "yyyy-MM-dd") : undefined
@@ -272,6 +272,7 @@ export default function BaixasListPage() {
         try {
             await Promise.all(selectedEmElaboracao.map(id => baixaFisicaService.enviarSolicitacao(id)))
             setSelectedBaixas(new Map())
+            setSelectedSolicitadaId(null)
             toast.success(
                 selectedEmElaboracao.length > 1
                     ? "Baixas Físicas solicitadas com sucesso."
@@ -347,7 +348,10 @@ export default function BaixasListPage() {
                 (podeGerenciar &&
                     (b.status === "solicitada" ||
                         (b.status === "aceita" && !jaTemNbbpm)))
-            const isChecked = selectedBaixas.has(b.id)
+            const isChecked =
+                b.status === "solicitada"
+                    ? selectedSolicitadaId === b.id
+                    : selectedBaixas.has(b.id)
             return (
                 <tr
                     key={b.id}
@@ -589,7 +593,7 @@ export default function BaixasListPage() {
                                         type="checkbox"
                                         checked={allSelected}
                                         onChange={toggleSelectAll}
-                                        disabled={allSelectableIds.length === 0}
+                                        disabled={!possuiItensSelecionaveis}
                                         className="accent-[#00703C] cursor-pointer"
                                     />
                                 </th>
@@ -627,7 +631,7 @@ export default function BaixasListPage() {
                             size="icon"
                             variant="ghost"
                             disabled={page <= 1}
-                            onClick={() => setPage((p) => p - 1)}
+                            onClick={() => handlePageChange(page - 1)}
                             aria-label="Página anterior"
                         >
                             ‹
@@ -644,7 +648,7 @@ export default function BaixasListPage() {
                                     type="button"
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => setPage(item.value)}
+                                    onClick={() => handlePageChange(item.value)}
                                     className={page === item.value ? ACTIVE_PAGE_CLASS : ""}
                                 >
                                     {item.value}
@@ -657,7 +661,7 @@ export default function BaixasListPage() {
                             size="icon"
                             variant="ghost"
                             disabled={page >= totalPages}
-                            onClick={() => setPage((p) => p + 1)}
+                            onClick={() => handlePageChange(page + 1)}
                             aria-label="Próxima página"
                         >
                             ›
