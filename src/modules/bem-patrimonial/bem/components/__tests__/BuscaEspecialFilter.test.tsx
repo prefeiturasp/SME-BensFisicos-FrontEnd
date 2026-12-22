@@ -34,7 +34,9 @@ describe('BuscaEspecialFilter', () => {
     expect(
       screen.queryByText('Busca geral em todas as UOs')
     ).not.toBeInTheDocument()
-    expect(screen.queryByText('Bens Baixados')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('Bens Baixados há mais de um ano')
+    ).not.toBeInTheDocument()
   })
 
   it('exibe as opções ao clicar no trigger', () => {
@@ -44,7 +46,9 @@ describe('BuscaEspecialFilter', () => {
     expect(
       screen.getByText('Busca geral em todas as UOs')
     ).toBeInTheDocument()
-    expect(screen.getByText('Bens Baixados')).toBeInTheDocument()
+    expect(
+      screen.getByText('Bens Baixados há mais de um ano')
+    ).toBeInTheDocument()
   })
 
   it('chama onChangeBuscaGeralUos ao marcar a opção', () => {
@@ -58,7 +62,7 @@ describe('BuscaEspecialFilter', () => {
   it('chama onChangeBensBaixados ao marcar a opção', () => {
     const { onChangeBensBaixados } = setup()
     fireEvent.click(screen.getByRole('button'))
-    fireEvent.click(screen.getByText('Bens Baixados'))
+    fireEvent.click(screen.getByText('Bens Baixados há mais de um ano'))
 
     expect(onChangeBensBaixados).toHaveBeenCalledWith(true)
   })
