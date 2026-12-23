@@ -454,7 +454,7 @@ describe('BensListPage', () => {
     renderWithProviders()
 
     fireEvent.click(screen.getByRole('button', { name: 'Busca Especial' }))
-    fireEvent.click(screen.getByText('Bens Baixados'))
+    fireEvent.click(screen.getByText('Bens Baixados há mais de um ano'))
 
     expect(setBensBaixados).toHaveBeenCalledWith(true)
     expect(setPage).toHaveBeenCalledWith(1)

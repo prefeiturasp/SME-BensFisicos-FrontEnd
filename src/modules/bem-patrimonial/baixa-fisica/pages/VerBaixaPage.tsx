@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { useUnsavedChanges } from "@/components/unsaved-changes/useUnsavedChanges"
 import { bemService, type Bem } from "../../bem/services/bem.service"
+import { formatarValorBRL, parseValorUnitario } from "../../bem/utils/valor-monetario"
 import HistoricoModal from "../modals/HistoricoModal"
 import ConfirmarAceiteModal from "../modals/ConfirmarAceiteModal"
 import CorrigirProcessoModal from "../modals/CorrigirProcessoModal"
@@ -435,12 +436,25 @@ interface ValidacaoTableProps {
     readonly onToggle: (itemId: number) => void
     readonly allChecked: boolean
     readonly onToggleAll: () => void
+    readonly podeEditarBem: boolean
 }
 
-function ValidacaoTable({ itens, checkedIds, onToggle, allChecked, onToggleAll }: ValidacaoTableProps) {
+function ValidacaoTable({
+    itens,
+    checkedIds,
+    onToggle,
+    allChecked,
+    onToggleAll,
+    podeEditarBem,
+}: ValidacaoTableProps) {
     if (itens.length === 0) {
         return <p className="text-sm text-gray-400 px-1">Nenhum item corresponde ao filtro.</p>
     }
+
+    const totalValor = itens.reduce((total, item) => {
+        const valor = parseValorUnitario(item.bem.valor_unitario)
+        return Number.isNaN(valor) ? total : total + valor
+    }, 0)
 
     return (
         <div className="overflow-x-auto border border-gray-200 rounded">
@@ -461,6 +475,8 @@ function ValidacaoTable({ itens, checkedIds, onToggle, allChecked, onToggleAll }
                         </th>
                         <th className="p-3 w-56">Número Patrimonial</th>
                         <th className="p-3">Nome do Bem</th>
+                        <th className="p-3 w-40">Valor Unitário</th>
+                        {podeEditarBem && <th className="p-3 w-28 text-center">Ações</th>}
                     </tr>
                 </thead>
                 <tbody>
@@ -489,10 +505,50 @@ function ValidacaoTable({ itens, checkedIds, onToggle, allChecked, onToggleAll }
                                 <td className="p-3 text-sm text-gray-700">
                                     {item.bem.nome || item.bem.descricao}
                                 </td>
+                                <td className="p-3 text-sm text-gray-700 whitespace-nowrap">
+                                    {formatarValorBRL(item.bem.valor_unitario)}
+                                </td>
+                                {podeEditarBem && (
+                                    <td className="p-3 text-center">
+                                        <Tooltip>
+                                            <TooltipTrigger asChild>
+                                                <Button
+                                                    asChild
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    aria-label={`Editar bem ${item.bem.numero_patrimonial}`}
+                                                >
+                                                    <Link
+                                                        to={`/bens-patrimoniais/${item.bem.id}/editar`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        onClick={(e) => e.stopPropagation()}
+                                                    >
+                                                        <Pencil className="size-5 text-[#00703C]" />
+                                                    </Link>
+                                                </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top" sideOffset={6}>
+                                                Editar o cadastro do bem em nova aba.
+                                            </TooltipContent>
+                                        </Tooltip>
+                                    </td>
+                                )}
                             </tr>
                         )
                     })}
                 </tbody>
+                <tfoot className="bg-[#F5F5F5] border-t border-gray-200 font-semibold text-gray-700">
+                    <tr>
+                        <td className="p-3" colSpan={3}>
+                            Total: {itens.length} {itens.length === 1 ? "item" : "itens"}
+                        </td>
+                        <td className="p-3 whitespace-nowrap">
+                            {formatarValorBRL(totalValor)}
+                        </td>
+                        {podeEditarBem && <td className="p-3" />}
+                    </tr>
+                </tfoot>
             </table>
         </div>
     )
@@ -562,25 +618,62 @@ export default function VerBaixaPage() {
     const [motivoRecusa, setMotivoRecusa] = useState("")
     const [showCorrigirProcesso, setShowCorrigirProcesso] = useState(false)
     const [corrigindoProcesso, setCorrigindoProcesso] = useState(false)
+    const baixaId = id ? Number(id) : null
+    const buscaEmAndamentoRef = useRef(false)
+
+    const fetchBaixa = useCallback(async (preservarSelecao = false) => {
+        if (baixaId === null || buscaEmAndamentoRef.current) return
+        buscaEmAndamentoRef.current = true
+        try {
+            const data = await baixaFisicaService.retrieve(baixaId)
+            setBaixa(data)
+            setEditRows(mapItensParaLinhas(data.itens, gerarRowId))
+            // Na carga inicial os checkboxes de validação começam vazios.
+            // Ao atualizar depois de voltar da edição, mantém os itens ainda
+            // existentes já validados pelo usuário.
+            setCheckedIds((prev) => {
+                if (!preservarSelecao) return new Set()
+                const idsDisponiveis = new Set(data.itens.map((item) => item.id))
+                const selecaoMantida = new Set<number>()
+                prev.forEach((itemId) => {
+                    if (idsDisponiveis.has(itemId)) selecaoMantida.add(itemId)
+                })
+                return selecaoMantida
+            })
+        } catch (err) {
+            console.error(err)
+        } finally {
+            buscaEmAndamentoRef.current = false
+            setLoading(false)
+        }
+    }, [baixaId])
+
     useEffect(() => {
-        const fetchBaixa = async () => {
-            try {
-                if (!id) return
-                const data = await baixaFisicaService.retrieve(Number(id))
-                setBaixa(data)
-                setEditRows(mapItensParaLinhas(data.itens, gerarRowId))
-                // Os checkboxes de validação SEMPRE começam vazios: não há
-                // persistência no backend, então não há estado anterior
-                // para restaurar (cada visita à tela começa do zero).
-                setCheckedIds(new Set())
-            } catch (err) {
-                console.error(err)
-            } finally {
-                setLoading(false)
+        fetchBaixa()
+    }, [fetchBaixa])
+
+    useEffect(() => {
+        if (baixaId === null || baixa?.status !== "solicitada") return
+        const atualizarAoRetornar = () => {
+            fetchBaixa(true)
+        }
+        const handleFocus = () => {
+            if (document.visibilityState !== "hidden") {
+                atualizarAoRetornar()
             }
         }
-        fetchBaixa()
-    }, [id])
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === "visible") {
+                atualizarAoRetornar()
+            }
+        }
+        window.addEventListener("focus", handleFocus)
+        document.addEventListener("visibilitychange", handleVisibilityChange)
+        return () => {
+            window.removeEventListener("focus", handleFocus)
+            document.removeEventListener("visibilitychange", handleVisibilityChange)
+        }
+    }, [baixaId, baixa?.status, fetchBaixa])
 
     // ── Derivados ────────────────────────────────────────────────────────
 
@@ -1157,6 +1250,7 @@ export default function VerBaixaPage() {
                             onToggle={toggleCheck}
                             allChecked={todosFiltradosValidados}
                             onToggleAll={toggleCheckAllFiltrados}
+                            podeEditarBem={podeValidar}
                         />
                     )}
 
