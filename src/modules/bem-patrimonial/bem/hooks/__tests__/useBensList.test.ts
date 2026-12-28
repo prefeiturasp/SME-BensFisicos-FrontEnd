@@ -95,6 +95,24 @@ describe('useBensList', () => {
     expect(result.current.count).toBe(1)
   })
 
+  it('exibe resultado com buscaGeralUos falso e sem aviso', async () => {
+    const bem = buildBem()
+    listMock.mockResolvedValueOnce({ results: [bem], count: 1 })
+
+    const { result } = renderHook(() => useBensList({ pageSize: 10 }))
+
+    await waitFor(() => {
+      expect(result.current.bens).toEqual([bem])
+    })
+
+    expect(result.current.buscaGeralUos).toBe(false)
+    expect(listMock).toHaveBeenCalledWith(
+      expect.objectContaining({ busca_geral_uos: undefined }),
+    )
+    expect(toastErrorMock).not.toHaveBeenCalled()
+    expect(toastSuccessMock).not.toHaveBeenCalled()
+  })
+
   it('envia status undefined quando statusFilter é "todos" (valor padrão)', async () => {
     renderHook(() => useBensList({ pageSize: 10 }))
 

@@ -76,7 +76,7 @@ export function BuscaEspecialFilter({
               onChangeBensBaixados(checked === true)
             }
           />
-          <span>Bens Baixados</span>
+          <span>Bens Baixados há mais de um ano</span>
         </label>
       </PopoverContent>
     </Popover>

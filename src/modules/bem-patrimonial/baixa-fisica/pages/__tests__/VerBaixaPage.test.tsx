@@ -110,6 +110,7 @@ function makeBem(overrides: Partial<Bem> = {}): Bem {
         nome: "Cadeira Escritório",
         descricao: "Cadeira ergonômica",
         numero_patrimonial: "PAT-001",
+        valor_unitario: "1000.00",
         localizacao: "Sala 01",
         unidade_administrativa_codigo: "001",
         unidade_administrativa_nome: "Unidade 01",
@@ -167,6 +168,7 @@ function makeBaixaItem(id: number, bemOverrides: Partial<Bem> = {}) {
             nome: bem.nome,
             descricao: bem.descricao,
             status: bem.status,
+            valor_unitario: bem.valor_unitario,
         },
     }
 }
@@ -831,9 +833,160 @@ describe("VerBaixaPage", () => {
             expect(screen.getByText("Validação")).toBeInTheDocument()
             expect(screen.getByText("Número Patrimonial")).toBeInTheDocument()
             expect(screen.getByText("Nome do Bem")).toBeInTheDocument()
+            expect(screen.getByText("Valor Unitário")).toBeInTheDocument()
             expect(screen.getByText("PAT-010")).toBeInTheDocument()
             expect(screen.getByText("Mesa")).toBeInTheDocument()
         })
+    })
+
+    it("exibe o valor unitário formatado em reais no modo validar", async () => {
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [
+                    makeBaixaItem(10, {
+                        numero_patrimonial: "PAT-010",
+                        nome: "Mesa",
+                        valor_unitario: "1234.56",
+                    }),
+                ],
+            })
+        )
+        renderPage()
+        await waitFor(() => {
+            expect(screen.getByText("Valor Unitário")).toBeInTheDocument()
+            expect(screen.getAllByText(/R\$\s*1\.234,56/).length).toBeGreaterThan(0)
+        })
+    })
+
+    it("exibe link de edição do bem com o destino correto para gestor", async () => {
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [makeBaixaItem(10, { id: 77, numero_patrimonial: "PAT-010", nome: "Mesa" })],
+            })
+        )
+        renderPage()
+        const link = await screen.findByRole("link", { name: "Editar bem PAT-010" })
+        expect(link).toHaveAttribute("href", "/bens-patrimoniais/77/editar")
+        expect(link).toHaveAttribute("target", "_blank")
+        expect(link).toHaveAttribute("rel", "noopener noreferrer")
+        expect(link.querySelector("svg")).toHaveClass("size-5", "text-[#00703C]")
+    })
+
+    it("exibe total de quantidade e valor na tabela de validação", async () => {
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [
+                    makeBaixaItem(10, {
+                        numero_patrimonial: "PAT-010",
+                        nome: "Mesa",
+                        valor_unitario: "1234.56",
+                    }),
+                    makeBaixaItem(11, {
+                        numero_patrimonial: "PAT-011",
+                        nome: "Cadeira",
+                        valor_unitario: "100.00",
+                    }),
+                ],
+            })
+        )
+        renderPage()
+        await waitFor(() => {
+            expect(screen.getByText("Total: 2 itens")).toBeInTheDocument()
+            expect(screen.getByText(/R\$\s*1\.334,56/)).toBeInTheDocument()
+        })
+    })
+
+    it("recarrega o detalhe ao voltar para a aba e mantém a seleção", async () => {
+        const detalheInicial = makeBaixaDetail({
+            status: "solicitada",
+            status_display: "Solicitada",
+            itens: [
+                makeBaixaItem(10, {
+                    numero_patrimonial: "PAT-010",
+                    nome: "Mesa",
+                    valor_unitario: "1234.56",
+                }),
+            ],
+        })
+        const detalheAtualizado = makeBaixaDetail({
+            status: "solicitada",
+            status_display: "Solicitada",
+            itens: [
+                makeBaixaItem(10, {
+                    numero_patrimonial: "PAT-010",
+                    nome: "Mesa",
+                    valor_unitario: "2000.00",
+                }),
+            ],
+        })
+        vi.mocked(baixaFisicaService.retrieve)
+            .mockResolvedValueOnce(detalheInicial)
+            .mockResolvedValueOnce(detalheAtualizado)
+
+        renderPage()
+        await waitFor(() =>
+            expect(screen.getAllByText(/R\$\s*1\.234,56/).length).toBeGreaterThan(0)
+        )
+        fireEvent.click(screen.getByRole("checkbox", { name: /Validar item PAT-010/ }))
+        await waitFor(() =>
+            expect(screen.getByText(/1 de 1 item\(ns\) validado\(s\)/)).toBeInTheDocument()
+        )
+
+        fireEvent(window, new Event("focus"))
+
+        await waitFor(() => {
+            expect(screen.getAllByText(/R\$\s*2\.000,00/).length).toBeGreaterThan(0)
+            expect(screen.queryAllByText(/R\$\s*1\.234,56/)).toHaveLength(0)
+        })
+        expect(screen.getByRole("checkbox", { name: /Validar item PAT-010/ })).toBeChecked()
+        expect(screen.getByText(/1 de 1 item\(ns\) validado\(s\)/)).toBeInTheDocument()
+    })
+
+    it("clicar no link de edição não marca nem desmarca o checkbox da linha", async () => {
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [makeBaixaItem(10, { id: 77, numero_patrimonial: "PAT-010", nome: "Mesa" })],
+            })
+        )
+        renderPage()
+        const checkbox = await screen.findByRole("checkbox", { name: /Validar item PAT-010/ })
+        const link = screen.getByRole("link", { name: /editar/i })
+        link.addEventListener("click", (e) => e.preventDefault())
+
+        fireEvent.click(link, { ctrlKey: true })
+        expect(checkbox).not.toBeChecked()
+        expect(screen.getByText(/0 de 1 item\(ns\) validado\(s\)/)).toBeInTheDocument()
+
+        fireEvent.click(checkbox)
+        await waitFor(() => expect(checkbox).toBeChecked())
+        fireEvent.click(link, { ctrlKey: true })
+        expect(checkbox).toBeChecked()
+        expect(screen.getByText(/1 de 1 item\(ns\) validado\(s\)/)).toBeInTheDocument()
+    })
+
+    it("não exibe link de edição do bem para usuário sem perfil de Gestor de Patrimônio", async () => {
+        mockUserState.user = { id: 1, is_gestor_patrimonio: false, is_superuser: false } as never
+        vi.mocked(baixaFisicaService.retrieve).mockResolvedValue(
+            makeBaixaDetail({
+                status: "solicitada",
+                status_display: "Solicitada",
+                itens: [makeBaixaItem(10, { id: 77, numero_patrimonial: "PAT-010", nome: "Mesa" })],
+            })
+        )
+        renderPage()
+        await waitFor(() =>
+            expect(screen.getByText("Validar Baixa Física de Bem Patrimonial")).toBeInTheDocument()
+        )
+        expect(screen.getByText("Valor Unitário")).toBeInTheDocument()
+        expect(screen.queryByRole("link", { name: /editar/i })).not.toBeInTheDocument()
     })
 
     it("usa descricao quando nome do item é falsy", async () => {

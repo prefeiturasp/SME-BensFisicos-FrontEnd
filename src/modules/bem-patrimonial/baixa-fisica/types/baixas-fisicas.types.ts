@@ -25,6 +25,7 @@ export interface BemPatrimonialSimple {
     nome: string
     descricao: string
     status: string
+    valor_unitario?: string | null
 }
 
 export interface BaixaFisicaItem {
